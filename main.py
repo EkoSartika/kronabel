@@ -26,33 +26,41 @@ from src.database.db import DatabaseManager
 from src.ui.dialog_helper import patch_qmessagebox
 from src.ui.main_window import MainWindow
 
-# Konfigurasi Logging
-LOG_FILE = get_user_data_dir() / "app.log"
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
-    handlers=[
-        logging.FileHandler(LOG_FILE, encoding="utf-8"),
-        logging.StreamHandler(sys.stdout),
-    ],
-)
+# Konfigurasi Logging (dipanggil di main() agar import main tidak menyentuh %APPDATA% lebih awal)
+def setup_logging() -> None:
+    handlers: list[logging.Handler] = [logging.StreamHandler(sys.stdout)]
+    try:
+        log_file = get_user_data_dir() / "app.log"
+        handlers.insert(0, logging.FileHandler(log_file, encoding="utf-8"))
+    except OSError:
+        pass
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+        handlers=handlers,
+        force=True,
+    )
+
+
 logger = logging.getLogger("main")
 
 
 class SingleInstanceApp:
     """Mencegah dua instance aplikasi berjalan secara bersamaan menggunakan QLocalServer."""
 
-    def __init__(self, app_id: str):
+    def __init__(self, app_id: str, legacy_ids: list[str] | None = None):
         self.app_id = app_id
+        self.legacy_ids = legacy_ids or []
         self.server: QLocalServer | None = None
 
     def is_running(self) -> bool:
-        # Coba koneksi ke server yang mungkin sudah ada
-        socket = QLocalSocket()
-        socket.connectToServer(self.app_id)
-        if socket.waitForConnected(500):
-            socket.close()
-            return True
+        # Periksa server lock saat ini maupun lock legacy (BelOtomatisSekolah v1.2.3 ke bawah)
+        for candidate_id in [self.app_id, *self.legacy_ids]:
+            socket = QLocalSocket()
+            socket.connectToServer(candidate_id)
+            if socket.waitForConnected(500):
+                socket.close()
+                return True
 
         # Jika tidak ada instance aktif, buka server lokal
         self.server = QLocalServer()
@@ -68,6 +76,7 @@ class SingleInstanceApp:
 
 
 def main() -> int:
+    setup_logging()
     logger.info("Memulai aplikasi %s", APP_DISPLAY_NAME)
 
     # Konfigurasi kompatibilitas grafis & DPI untuk Windows 7 / 8 / 10 / 11
@@ -210,15 +219,17 @@ def main() -> int:
         }
     """)
 
-    # Proteksi Single Instance
+    # Proteksi Single Instance (termasuk deteksi lock legacy v1.2.3)
     lock_name = f"{APP_NAME}_SingleInstanceLock"
+    legacy_lock_name = "BelOtomatisSekolah_SingleInstanceLock"
     custom_data_dir = os.environ.get("BEL_APP_DATA_DIR")
     if custom_data_dir:
         import hashlib
         h = hashlib.md5(custom_data_dir.encode("utf-8")).hexdigest()[:8]
         lock_name = f"{lock_name}_{h}"
+        legacy_lock_name = f"{legacy_lock_name}_{h}"
 
-    instance_guard = SingleInstanceApp(lock_name)
+    instance_guard = SingleInstanceApp(lock_name, legacy_ids=[legacy_lock_name])
     if instance_guard.is_running():
         logger.warning("Upaya membuka instance kedua dibatalkan.")
         if os.environ.get("QT_QPA_PLATFORM") != "offscreen":

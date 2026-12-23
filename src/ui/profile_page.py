@@ -39,7 +39,8 @@ class ProfileDialog(QDialog):
         super().__init__(parent)
         self.profile = profile
         self.setWindowTitle("Tambah Profil Baru" if profile is None else "Edit Profil")
-        self.setFixedSize(450, 270)
+        self.setMinimumSize(420, 260)
+        self.resize(450, 270)
         self.setWindowFlags(self.windowFlags() & ~Qt.WindowContextHelpButtonHint)
 
         self.setStyleSheet("""
@@ -85,7 +86,7 @@ class ProfileDialog(QDialog):
         layout.addWidget(lbl_name)
 
         self.name_edit = QLineEdit()
-        self.name_edit.setFixedHeight(28)
+        self.name_edit.setMinimumHeight(28)
         self.name_edit.setPlaceholderText("Contoh: Reguler, Ramadan, Ujian Semester")
         if self.profile:
             self.name_edit.setText(self.profile.name)
@@ -97,7 +98,8 @@ class ProfileDialog(QDialog):
 
         self.desc_edit = QTextEdit()
         self.desc_edit.setPlaceholderText("Keterangan singkat tentang penggunaan profil jadwal ini...")
-        self.desc_edit.setFixedHeight(44)
+        self.desc_edit.setMinimumHeight(44)
+        self.desc_edit.setMaximumHeight(68)
         if self.profile:
             self.desc_edit.setText(self.profile.description)
         layout.addWidget(self.desc_edit)
@@ -107,7 +109,7 @@ class ProfileDialog(QDialog):
         layout.addWidget(lbl_status)
 
         self.status_combo = QComboBox()
-        self.status_combo.setFixedHeight(28)
+        self.status_combo.setMinimumHeight(28)
         self.status_combo.addItem("Aktif (Jadwal Bel yang Sedang Digunakan)", True)
         self.status_combo.addItem("Nonaktif (Disimpan Sebagai Cadangan)", False)
 
@@ -201,8 +203,8 @@ class ProfilePage(QWidget):
 
     def _setup_ui(self) -> None:
         main_layout = QVBoxLayout(self)
-        main_layout.setContentsMargins(20, 16, 20, 16)
-        main_layout.setSpacing(14)
+        main_layout.setContentsMargins(14, 12, 14, 12)
+        main_layout.setSpacing(10)
 
         # 1. Baris Header & Tombol Tambah
         header_card = QFrame()
@@ -258,24 +260,24 @@ class ProfilePage(QWidget):
             """
         )
         table_layout = QVBoxLayout(table_card)
-        table_layout.setContentsMargins(12, 12, 12, 12)
+        table_layout.setContentsMargins(8, 8, 8, 8)
 
         self.table = QTableWidget()
         self.table.setColumnCount(5)
         self.table.setHorizontalHeaderLabels([
-            "Nama Profil", "Deskripsi", "Total Jadwal", "Status", "Aksi"
+            "Nama Profil", "Deskripsi", "Jadwal", "Status", "Aksi"
         ])
         self.table.horizontalHeader().setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Interactive)
-        self.table.setColumnWidth(0, 160)
+        self.table.setColumnWidth(0, 84)
         self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
         self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.Interactive)
-        self.table.setColumnWidth(2, 110)
+        self.table.setColumnWidth(2, 68)
         self.table.horizontalHeader().setSectionResizeMode(3, QHeaderView.Interactive)
-        self.table.setColumnWidth(3, 110)
+        self.table.setColumnWidth(3, 66)
         self.table.horizontalHeader().setSectionResizeMode(4, QHeaderView.Interactive)
-        self.table.setColumnWidth(4, 240)
-        self.table.horizontalHeader().setMinimumSectionSize(90)
+        self.table.setColumnWidth(4, 206)
+        self.table.horizontalHeader().setMinimumSectionSize(56)
         self.table.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         self.table.verticalHeader().setVisible(False)
         self.table.verticalHeader().setDefaultSectionSize(48)
@@ -366,22 +368,22 @@ class ProfilePage(QWidget):
             action_widget = QWidget()
             action_widget.setStyleSheet("background-color: transparent;")
             action_layout = QHBoxLayout(action_widget)
-            action_layout.setContentsMargins(6, 4, 6, 4)
-            action_layout.setSpacing(8)
+            action_layout.setContentsMargins(4, 4, 4, 4)
+            action_layout.setSpacing(6)
             action_layout.setAlignment(Qt.AlignCenter)
 
             if not p.is_active:
                 activate_btn = QPushButton("Aktifkan")
                 activate_btn.setMinimumHeight(28)
-                activate_btn.setMinimumWidth(70)
+                activate_btn.setMinimumWidth(54)
                 activate_btn.setStyleSheet("""
                     QPushButton {
                         background-color: #059669;
                         color: #ffffff;
                         border: 1px solid #047857;
                         border-radius: 6px;
-                        padding: 4px 12px;
-                        font-size: 11.5px;
+                        padding: 4px 6px;
+                        font-size: 11px;
                         font-weight: 700;
                         outline: none;
                     }
@@ -396,15 +398,15 @@ class ProfilePage(QWidget):
             # Tombol Edit (Kini Proper, Elegan & Jelas)
             edit_btn = QPushButton("Edit")
             edit_btn.setMinimumHeight(28)
-            edit_btn.setMinimumWidth(64)
+            edit_btn.setMinimumWidth(48)
             edit_btn.setStyleSheet("""
                 QPushButton {
                     background-color: #0284c7;
                     color: #ffffff;
                     border: 1px solid #0369a1;
                     border-radius: 6px;
-                    padding: 4px 14px;
-                    font-size: 11.5px;
+                    padding: 4px 6px;
+                    font-size: 11px;
                     font-weight: 700;
                     outline: none;
                 }
@@ -420,15 +422,15 @@ class ProfilePage(QWidget):
             if not p.is_active:
                 del_btn = QPushButton("Hapus")
                 del_btn.setMinimumHeight(28)
-                del_btn.setMinimumWidth(60)
+                del_btn.setMinimumWidth(50)
                 del_btn.setStyleSheet("""
                     QPushButton {
                         background-color: #fee2e2;
                         color: #dc2626;
                         border: 1px solid #fca5a5;
                         border-radius: 6px;
-                        padding: 4px 10px;
-                        font-size: 11.5px;
+                        padding: 4px 6px;
+                        font-size: 11px;
                         font-weight: 700;
                         outline: none;
                     }

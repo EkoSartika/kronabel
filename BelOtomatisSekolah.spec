@@ -86,6 +86,7 @@ exe = EXE(
     entitlements_file=None,
     icon=str(BASE_DIR / 'assets' / 'app_icon.ico'),
     version=str(BASE_DIR / 'file_version_info.txt'),
+    manifest=str(BASE_DIR / 'kronabel.manifest'),
 )
 
 coll = COLLECT(

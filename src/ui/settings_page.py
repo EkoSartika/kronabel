@@ -87,8 +87,8 @@ class SettingsPage(QWidget):
 
         container = QWidget()
         container_layout = QVBoxLayout(container)
-        container_layout.setContentsMargins(28, 24, 28, 24)
-        container_layout.setSpacing(20)
+        container_layout.setContentsMargins(18, 16, 18, 16)
+        container_layout.setSpacing(14)
 
         # 1. KARTU SUARA & PEMUTARAN
         card_audio = self._create_card("Audio & Pemutaran Bel")
@@ -105,25 +105,28 @@ class SettingsPage(QWidget):
         layout_audio.addWidget(dev_label)
 
         dev_row = QHBoxLayout()
-        dev_row.setSpacing(10)
+        dev_row.setSpacing(8)
 
         self.cmb_audio_device = QComboBox()
+        self.cmb_audio_device.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.cmb_audio_device.setMinimumContentsLength(14)
+        self.cmb_audio_device.setMinimumWidth(160)
         self.cmb_audio_device.setStyleSheet(
-            "padding: 6px 12px; border: 1px solid #cbd5e1; border-radius: 6px; background-color: #ffffff; color: #0f172a; font-size: 13px;"
+            "padding: 6px 10px; border: 1px solid #cbd5e1; border-radius: 6px; background-color: #ffffff; color: #0f172a; font-size: 12.5px;"
         )
         self.cmb_audio_device.currentIndexChanged.connect(self._on_audio_device_changed)
         dev_row.addWidget(self.cmb_audio_device, 1)
 
         self.btn_refresh_devices = QPushButton("Segarkan Perangkat")
         self.btn_refresh_devices.setStyleSheet(
-            "background-color: #f1f5f9; color: #0f172a; font-weight: 600; border: 1px solid #cbd5e1; border-radius: 6px; padding: 6px 14px; font-size: 13px;"
+            "background-color: #f1f5f9; color: #0f172a; font-weight: 600; border: 1px solid #cbd5e1; border-radius: 6px; padding: 6px 10px; font-size: 12px;"
         )
         self.btn_refresh_devices.clicked.connect(self._on_refresh_devices_clicked)
         dev_row.addWidget(self.btn_refresh_devices)
 
         self.btn_test_audio = QPushButton("Tes Suara")
         self.btn_test_audio.setStyleSheet(
-            "background-color: #0284c7; color: #ffffff; font-weight: 600; border: none; border-radius: 6px; padding: 6px 16px; font-size: 13px;"
+            "background-color: #0284c7; color: #ffffff; font-weight: 600; border: none; border-radius: 6px; padding: 6px 12px; font-size: 12px;"
         )
         self.btn_test_audio.clicked.connect(self._test_audio_playback)
         dev_row.addWidget(self.btn_test_audio)
@@ -181,6 +184,8 @@ class SettingsPage(QWidget):
         layout_audio.addWidget(busy_label)
 
         self.cmb_busy_policy = QComboBox()
+        self.cmb_busy_policy.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.cmb_busy_policy.setMinimumContentsLength(14)
         self.cmb_busy_policy.setStyleSheet(
             "padding: 6px 12px; border: 1px solid #cbd5e1; border-radius: 6px; background-color: #ffffff; color: #0f172a;"
         )
@@ -209,12 +214,15 @@ class SettingsPage(QWidget):
 
         desc_prof = QLabel("Pilih profil jam pelajaran yang saat ini berlaku sebagai acuan pembunyian bel otomatis:")
         desc_prof.setStyleSheet("color: #64748b; font-size: 13px;")
+        desc_prof.setWordWrap(True)
         layout_profile.addWidget(desc_prof)
 
         prof_row = QHBoxLayout()
         prof_row.setSpacing(12)
 
         self.cmb_profiles = QComboBox()
+        self.cmb_profiles.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.cmb_profiles.setMinimumContentsLength(12)
         self.cmb_profiles.setStyleSheet(
             "padding: 6px 12px; border: 1px solid #cbd5e1; border-radius: 6px; background-color: #ffffff; color: #0f172a;"
         )
@@ -374,14 +382,14 @@ class SettingsPage(QWidget):
             self.audio_player.set_volume(vol_val)
 
         # 3. Kebijakan saat audio sibuk
-        busy_policy = self.settings_repo.get("playback_busy_policy", "reject")
+        busy_policy = self.settings_repo.get("playback_busy_policy", "interrupt") or "interrupt"
         idx_busy = self.cmb_busy_policy.findData(busy_policy)
         if idx_busy >= 0:
             self.cmb_busy_policy.setCurrentIndex(idx_busy)
 
         # 4. Konfirmasi manual bell
-        confirm_str = self.settings_repo.get("confirm_manual_bell", "true")
-        self.chk_confirm_manual.setChecked(confirm_str.lower() != "false")
+        confirm_str = self.settings_repo.get("confirm_manual_bell", "false")
+        self.chk_confirm_manual.setChecked(confirm_str.lower() == "true")
 
         # 5. Profil Aktif
         self.refresh_profiles()
@@ -639,7 +647,27 @@ class SettingsPage(QWidget):
             return
 
         try:
-            result = self.backup_service.create_backup(save_path)
+            try:
+                result = self.backup_service.create_backup(save_path)
+            except FileNotFoundError as missing_err:
+                ask = QMessageBox.warning(
+                    self,
+                    "Ada Berkas Audio Hilang",
+                    f"{missing_err}\n\n"
+                    "Apakah Anda tetap ingin membuat cadangan data (melewati berkas audio yang hilang secara individual)?",
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                    QMessageBox.StandardButton.No,
+                )
+                if ask != QMessageBox.StandardButton.Yes:
+                    return
+                result = self.backup_service.create_backup(save_path, allow_missing_audio=True)
+
+            missing_note = ""
+            if result.get("missing_audios"):
+                missing_note = (
+                    f"\n• Berkas Audio Dilewati (Hilang): {len(result['missing_audios'])}\n  "
+                    + "\n  ".join(result["missing_audios"][:5])
+                )
             QMessageBox.information(
                 self,
                 "Pencadangan Berhasil",
@@ -648,7 +676,9 @@ class SettingsPage(QWidget):
                 f"• Profil Jam Pelajaran: {result['profiles_count']}\n"
                 f"• Jadwal Bel: {result['schedules_count']}\n"
                 f"• Riwayat Pembunyian: {result['logs_count']}\n"
-                f"• File Audio: {result['audio_files_count']}",
+                f"• File Audio: {result['audio_files_count']}\n"
+                f"• Latar Belakang Kustom: {result.get('background_files_count', 0)}"
+                f"{missing_note}",
             )
         except Exception as e:
             logger.error("Gagal mencadangkan data: %s", e, exc_info=True)

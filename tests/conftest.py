@@ -5,12 +5,13 @@ Menyediakan database terisolasi untuk setiap pengujian dan mock dialog modal GUI
 
 from __future__ import annotations
 
+import gc
 import os
 from pathlib import Path
 from typing import Generator
 
 import pytest
-from PySide6.QtWidgets import QMessageBox
+from PySide6.QtWidgets import QApplication, QMessageBox
 
 from src.database.db import DatabaseManager
 from src.database.repositories import (
@@ -26,6 +27,12 @@ os.environ["QT_QPA_PLATFORM"] = "offscreen"
 
 
 @pytest.fixture(autouse=True)
+def isolated_app_data(monkeypatch, tmp_path: Path):
+    """Mengisolasi direktori data pengguna agar pengujian tidak menyentuh %APPDATA% nyata."""
+    monkeypatch.setenv("BEL_APP_DATA_DIR", str(tmp_path / "test_appdata"))
+
+
+@pytest.fixture(autouse=True)
 def mock_qmessagebox(monkeypatch):
     """Mencegah QMessageBox memblokir atau memicu error GUI modal di sesi pengujian otomatis."""
     monkeypatch.setattr(QMessageBox, "information", lambda *args, **kwargs: QMessageBox.Ok)
@@ -34,16 +41,52 @@ def mock_qmessagebox(monkeypatch):
     monkeypatch.setattr(QMessageBox, "question", lambda *args, **kwargs: QMessageBox.Yes)
 
 
+@pytest.fixture(autouse=True)
+def qt_widget_cleanup():
+    """Memastikan seluruh jendela/widget Qt yang dibuat saat tes dibersihkan sebelum Py_FinalizeEx (mencegah crash 0xC0000409)."""
+    yield
+    app = QApplication.instance()
+    if app is not None:
+        for w in list(app.topLevelWidgets()):
+            try:
+                if hasattr(w, "cleanup"):
+                    w.cleanup()
+            except Exception:
+                pass
+            try:
+                w.close()
+                w.deleteLater()
+            except Exception:
+                pass
+        app.processEvents()
+        app.processEvents()
+    gc.collect()
+
+
 @pytest.fixture(scope="session")
 def qapp():
-    """Menyediakan instance QApplication untuk pengujian komponen UI."""
-    from PySide6.QtWidgets import QApplication
+    """Menyediakan instance QApplication dan menutup siklus hidupnya secara deterministik di akhir sesi."""
     import sys
 
     app = QApplication.instance()
     if app is None:
         app = QApplication(sys.argv)
     yield app
+    for w in list(app.topLevelWidgets()):
+        try:
+            if hasattr(w, "cleanup"):
+                w.cleanup()
+        except Exception:
+            pass
+        try:
+            w.close()
+            w.deleteLater()
+        except Exception:
+            pass
+    app.processEvents()
+    app.processEvents()
+    gc.collect()
+    app.quit()
     app.processEvents()
 
 

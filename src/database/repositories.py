@@ -683,23 +683,40 @@ class BellLogRepository:
             return cursor.fetchone()["total"]
 
 
-    def is_schedule_executed_today(self, schedule_id: int, date_str: str) -> bool:
+    def is_schedule_executed_today(
+        self,
+        schedule_id: int,
+        date_str: str,
+        bell_time: Optional[str] = None,
+    ) -> bool:
         """
         Idempotensi: Memeriksa apakah jadwal telah dibunyikan (atau sedang dimainkan/dilewati) pada tanggal spesifik.
-        Mencegah pemutaran berulang saat restart aplikasi.
+        Jika bell_time diberikan, pencocokan menyertakan jam jadwal sehingga pengeditan ke jam baru di hari yang sama tetap berbunyi.
         """
         with self.db.session() as conn:
             cursor = conn.cursor()
-            cursor.execute(
-                """
-                SELECT id FROM bell_logs
-                WHERE schedule_id = ?
-                  AND scheduled_at LIKE ?
-                  AND status IN ('requested', 'playing', 'completed', 'interrupted', 'missed', 'failed')
-                LIMIT 1
-                """,
-                (schedule_id, f"{date_str}%")
-            )
+            if bell_time:
+                cursor.execute(
+                    """
+                    SELECT id FROM bell_logs
+                    WHERE schedule_id = ?
+                      AND scheduled_at = ?
+                      AND status IN ('requested', 'playing', 'completed', 'interrupted', 'missed', 'failed')
+                    LIMIT 1
+                    """,
+                    (schedule_id, f"{date_str}T{bell_time}")
+                )
+            else:
+                cursor.execute(
+                    """
+                    SELECT id FROM bell_logs
+                    WHERE schedule_id = ?
+                      AND scheduled_at LIKE ?
+                      AND status IN ('requested', 'playing', 'completed', 'interrupted', 'missed', 'failed')
+                    LIMIT 1
+                    """,
+                    (schedule_id, f"{date_str}%")
+                )
             return cursor.fetchone() is not None
 
 

@@ -18,6 +18,8 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QPushButton,
+    QScrollArea,
+    QSizePolicy,
     QStackedWidget,
     QButtonGroup,
     QMessageBox,
@@ -37,6 +39,7 @@ from src.ui.background_page import BackgroundPage
 from src.ui.settings_page import SettingsPage
 from src.ui.auth_dialogs import SetupPasswordDialog
 from src.ui.dialog_helper import patch_qmessagebox
+from src.ui.responsive_helper import ScaledBgFrame, clamp_window_to_screen, fit_window_to_screen
 
 logger = logging.getLogger(__name__)
 
@@ -58,12 +61,11 @@ class AdminWindow(QMainWindow):
         self.setWindowFlags(Qt.WindowType.FramelessWindowHint)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, is_dwm_composition_enabled())
         self.setAttribute(Qt.WidgetAttribute.WA_QuitOnClose, False)
-        self.resize(1024, 680)
-        self.setMinimumSize(920, 580)
         self._drag_pos = None
         self._has_centered = False
 
         self._setup_ui()
+        fit_window_to_screen(self, preferred_w=1024, preferred_h=680, min_w=760, min_h=400, max_ratio=0.94, center=True)
 
     def _setup_ui(self):
         self.setStyleSheet("""
@@ -143,7 +145,8 @@ class AdminWindow(QMainWindow):
 
         # Header Area Pengelola (Nuansa Keraton Sumedang Larang)
         header = QFrame()
-        header.setFixedHeight(64)
+        header.setMinimumHeight(52)
+        header.setMaximumHeight(64)
         header.setStyleSheet("""
             QFrame {
                 background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #064e3b, stop:1 #022c22);
@@ -153,24 +156,26 @@ class AdminWindow(QMainWindow):
             }
         """)
         header_layout = QHBoxLayout(header)
-        header_layout.setContentsMargins(24, 0, 24, 0)
-        header_layout.setSpacing(12)
+        header_layout.setContentsMargins(18, 6, 16, 6)
+        header_layout.setSpacing(8)
 
         title = QLabel("Pengelola Bel Sekolah Otomatis")
-        title.setStyleSheet("color: #fde047; font-size: 16px; font-weight: 900; letter-spacing: 0.5px; border: none; background: transparent;")
+        title.setStyleSheet("color: #fde047; font-size: 15px; font-weight: 900; letter-spacing: 0.4px; border: none; background: transparent;")
+        title.setMinimumWidth(140)
         header_layout.addWidget(title)
         header_layout.addStretch()
 
         # Tombol Ganti Password (Aksen Cokelat Tembaga Keemasan - Tanpa Ikon)
         change_pw_btn = QPushButton("Ganti Password")
-        change_pw_btn.setFixedHeight(34)
+        change_pw_btn.setMinimumHeight(30)
+        change_pw_btn.setMaximumHeight(34)
         change_pw_btn.setStyleSheet("""
             QPushButton {
                 background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #a16207, stop:1 #78350f);
                 color: #ffffff;
                 border: 1.5px solid #d97706;
                 border-radius: 6px;
-                padding: 0 16px;
+                padding: 4px 12px;
                 font-size: 12px;
                 font-weight: 800;
             }
@@ -179,16 +184,54 @@ class AdminWindow(QMainWindow):
         change_pw_btn.clicked.connect(self._on_change_password)
         header_layout.addWidget(change_pw_btn)
 
+        # Tombol Minimize & Maximize/Restore responsif
+        self.btn_minimize = QPushButton("—")
+        self.btn_minimize.setToolTip("Perkecil Jendela")
+        self.btn_minimize.setMinimumSize(30, 30)
+        self.btn_minimize.setMaximumSize(34, 34)
+        self.btn_minimize.setStyleSheet("""
+            QPushButton {
+                background-color: rgba(255, 255, 255, 0.10);
+                color: #fef3c7;
+                border: 1px solid rgba(253, 224, 71, 0.35);
+                border-radius: 6px;
+                font-size: 12px;
+                font-weight: 800;
+            }
+            QPushButton:hover { background-color: rgba(255, 255, 255, 0.22); }
+        """)
+        self.btn_minimize.clicked.connect(self.showMinimized)
+        header_layout.addWidget(self.btn_minimize)
+
+        self.btn_maximize = QPushButton("□")
+        self.btn_maximize.setToolTip("Maksimalkan / Kembalikan Ukuran Jendela")
+        self.btn_maximize.setMinimumSize(30, 30)
+        self.btn_maximize.setMaximumSize(34, 34)
+        self.btn_maximize.setStyleSheet("""
+            QPushButton {
+                background-color: rgba(255, 255, 255, 0.10);
+                color: #fef3c7;
+                border: 1px solid rgba(253, 224, 71, 0.35);
+                border-radius: 6px;
+                font-size: 13px;
+                font-weight: 800;
+            }
+            QPushButton:hover { background-color: rgba(255, 255, 255, 0.22); }
+        """)
+        self.btn_maximize.clicked.connect(self._toggle_maximize_restore)
+        header_layout.addWidget(self.btn_maximize)
+
         # Tombol Logout (Merah Marun - Tanpa Ikon)
         logout_btn = QPushButton("Logout")
-        logout_btn.setFixedHeight(34)
+        logout_btn.setMinimumHeight(30)
+        logout_btn.setMaximumHeight(34)
         logout_btn.setStyleSheet("""
             QPushButton {
                 background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #dc2626, stop:1 #991b1b);
                 color: #ffffff;
                 border: 1.5px solid #7f1d1d;
                 border-radius: 6px;
-                padding: 0 18px;
+                padding: 4px 14px;
                 font-size: 12px;
                 font-weight: 800;
             }
@@ -206,23 +249,35 @@ class AdminWindow(QMainWindow):
         body_layout.setContentsMargins(10, 10, 10, 10)
         body_layout.setSpacing(10)
 
-        # Sidebar Navigasi (Hijau Tua Keraton dengan Ilustrasi Pendopo Sumedang)
-        sidebar = QFrame()
-        sidebar.setFixedWidth(210)
+        # Sidebar Navigasi (Hijau Tua Keraton dengan Ilustrasi Pendopo Sumedang Skalabel)
+        sidebar = ScaledBgFrame()
+        sidebar.setMinimumWidth(182)
+        sidebar.setMaximumWidth(210)
+        sidebar.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding)
         pendopo_path = (get_assets_dir() / "admin_sidebar_pendopo.png").as_posix()
-        sidebar.setStyleSheet(f"""
-            QFrame {{
-                background-color: #032017;
-                background-image: url("{pendopo_path}");
-                background-repeat: no-repeat;
-                background-position: bottom left;
+        sidebar.set_scaled_background(pendopo_path, border_radius=12.0, mode="bottom_left", fallback_color="#032017")
+        sidebar.setStyleSheet("""
+            QFrame {
+                background-color: transparent;
                 border: 1.5px solid #064e3b;
                 border-radius: 12px;
-            }}
+            }
         """)
-        sidebar_layout = QVBoxLayout(sidebar)
-        sidebar_layout.setContentsMargins(10, 16, 10, 16)
-        sidebar_layout.setSpacing(8)
+        self.sidebar_ref = sidebar
+        sidebar_outer = QVBoxLayout(sidebar)
+        sidebar_outer.setContentsMargins(6, 10, 6, 10)
+
+        nav_scroll = QScrollArea()
+        nav_scroll.setWidgetResizable(True)
+        nav_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        nav_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        nav_scroll.setStyleSheet("background: transparent; border: none;")
+
+        nav_container = QWidget()
+        nav_container.setStyleSheet("background: transparent; border: none;")
+        sidebar_layout = QVBoxLayout(nav_container)
+        sidebar_layout.setContentsMargins(2, 2, 2, 2)
+        sidebar_layout.setSpacing(6)
 
         self.nav_group = QButtonGroup(self)
         self.nav_group.setExclusive(True)
@@ -240,20 +295,21 @@ class AdminWindow(QMainWindow):
         for text, idx in nav_items:
             btn = QPushButton(text)
             btn.setCheckable(True)
-            btn.setFixedHeight(40)
+            btn.setMinimumHeight(34)
+            btn.setMaximumHeight(40)
             btn.setStyleSheet("""
                 QPushButton {
                     text-align: left;
-                    padding-left: 14px;
+                    padding: 4px 10px;
                     border: none;
                     border-radius: 8px;
                     color: #fef3c7;
-                    font-size: 13px;
+                    font-size: 12px;
                     font-weight: 600;
                     background-color: transparent;
                 }
                 QPushButton:hover {
-                    background-color: #064e3b;
+                    background-color: rgba(6, 78, 59, 0.85);
                     color: #fde047;
                 }
                 QPushButton:checked {
@@ -269,6 +325,8 @@ class AdminWindow(QMainWindow):
             self.nav_buttons.append(btn)
 
         sidebar_layout.addStretch()
+        nav_scroll.setWidget(nav_container)
+        sidebar_outer.addWidget(nav_scroll)
 
         body_layout.addWidget(sidebar)
 
@@ -374,13 +432,26 @@ class AdminWindow(QMainWindow):
         self._is_logging_out = False
         event.accept()
 
+    def _toggle_maximize_restore(self):
+        if self.isMaximized():
+            self.showNormal()
+            self.btn_maximize.setText("□")
+        else:
+            self.showMaximized()
+            self.btn_maximize.setText("❐")
+
+    def mouseDoubleClickEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton and event.position().y() <= 68:
+            self._toggle_maximize_restore()
+            event.accept()
+
     def mousePressEvent(self, event):
-        if event.button() == Qt.MouseButton.LeftButton:
+        if event.button() == Qt.MouseButton.LeftButton and not self.isMaximized():
             self._drag_pos = event.globalPosition().toPoint() - self.frameGeometry().topLeft()
             event.accept()
 
     def mouseMoveEvent(self, event):
-        if event.buttons() == Qt.MouseButton.LeftButton and getattr(self, "_drag_pos", None) is not None:
+        if event.buttons() == Qt.MouseButton.LeftButton and getattr(self, "_drag_pos", None) is not None and not self.isMaximized():
             self.move(event.globalPosition().toPoint() - self._drag_pos)
             event.accept()
 
@@ -394,10 +465,21 @@ class AdminWindow(QMainWindow):
             screen_geo = screen.availableGeometry()
             geo = self.frameGeometry()
             geo.moveCenter(screen_geo.center())
-            self.move(geo.topLeft())
+            self.move(
+                max(screen_geo.left(), min(geo.left(), screen_geo.right() - geo.width() + 1)),
+                max(screen_geo.top(), min(geo.top(), screen_geo.bottom() - geo.height() + 1)),
+            )
 
     def showEvent(self, event):
         super().showEvent(event)
         if not getattr(self, "_has_centered", False):
             self._center_on_screen()
             self._has_centered = True
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if hasattr(self, "sidebar_ref") and self.sidebar_ref:
+            target_sidebar_w = 186 if self.width() < 900 else 205
+            self.sidebar_ref.setFixedWidth(target_sidebar_w)
+        if not self.isMaximized():
+            clamp_window_to_screen(self)

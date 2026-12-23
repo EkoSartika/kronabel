@@ -55,7 +55,8 @@ class AudioEditDialog(QDialog):
         self.suggested_code = suggested_code
         self.repo = repo
         self.setWindowTitle("Tambah Lagu Baru" if audio is None else "Edit Kode & Nama Lagu")
-        self.setFixedSize(460, 310)
+        self.setMinimumSize(420, 290)
+        self.resize(460, 310)
         self.setWindowFlags(self.windowFlags() & ~Qt.WindowContextHelpButtonHint)
 
         self.setStyleSheet("""
@@ -324,6 +325,7 @@ class AudioCodePage(QWidget):
 
         desc = QLabel("Setiap lagu memiliki Kode Unik alfabet (misal: BEL A, BEL B, BEL C, APL) yang digunakan pada jadwal dan tombol manual.")
         desc.setStyleSheet("color: #64748b; font-size: 12px;")
+        desc.setWordWrap(True)
         layout.addWidget(desc)
 
         # Tabel Audio
@@ -345,8 +347,9 @@ class AudioCodePage(QWidget):
                 border: 1px solid #cbd5e1;
                 border-radius: 6px;
                 background-color: #ffffff;
+                color: #0f172a;
                 gridline-color: #e2e8f0;
-                font-size: 13px;
+                font-size: 12.5px;
             }
             QHeaderView::section {
                 background-color: #f8fafc;
@@ -359,18 +362,20 @@ class AudioCodePage(QWidget):
         """)
 
         header = self.table.horizontalHeader()
-        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Fixed)
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Interactive)
         header.setSectionResizeMode(1, QHeaderView.ResizeMode.Interactive)
         header.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         header.setSectionResizeMode(3, QHeaderView.ResizeMode.Fixed)
         header.setSectionResizeMode(4, QHeaderView.ResizeMode.Fixed)
         header.setSectionResizeMode(5, QHeaderView.ResizeMode.Fixed)
+        header.setMinimumSectionSize(58)
+        self.table.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
 
-        self.table.setColumnWidth(0, 110)
-        self.table.setColumnWidth(1, 160)
-        self.table.setColumnWidth(3, 110)
-        self.table.setColumnWidth(4, 90)
-        self.table.setColumnWidth(5, 130)
+        self.table.setColumnWidth(0, 74)
+        self.table.setColumnWidth(1, 118)
+        self.table.setColumnWidth(3, 80)
+        self.table.setColumnWidth(4, 66)
+        self.table.setColumnWidth(5, 112)
 
         layout.addWidget(self.table)
 
@@ -409,8 +414,7 @@ class AudioCodePage(QWidget):
             exists = Path(a.stored_path).exists()
             status_item = QTableWidgetItem("✔ Tersedia" if exists else "✖ Hilang")
             status_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-            if not exists:
-                status_item.setForeground(Qt.GlobalColor.red)
+            status_item.setForeground(QColor("#15803d") if exists else QColor("#dc2626"))
             self.table.setItem(row, 3, status_item)
 
             # 5. Putar Uji Button

@@ -1,8 +1,8 @@
 ==================================================================
-PAKET DISTRIBUSI RESMI: KRONABEL v1.2.4 (WINDOWS 10/11 64-BIT)
+PAKET DISTRIBUSI RESMI: KRONABEL v1.2.5 (WINDOWS 10/11 64-BIT)
 Aplikasi Bel Otomatis Sekolah
 ==================================================================
-Tanggal Build : 2026-11-02T16:33:12
+Tanggal Build : 2026-12-23T22:27:34 (Installer PT-08 Fix Candidate)
 Versi Python  : 3.11.9 (Bundled Standalone - Tidak perlu install Python di PC tujuan)
 Framework GUI : PySide6 6.12.0 (Qt 6 Native)
 Arsitektur    : Windows 64-bit (x64)
@@ -11,18 +11,13 @@ Target OS     : Windows 10 & Windows 11 64-bit (100% Offline Standalone)
 ARTEFAK DISTRIBUSI (SIAP INSTAL DI KOMPUTER LAIN):
 1. Standalone Executable Binary:
    Lokasi  : D:\BelOtomatisSekolah\dist\KRONABEL\KRONABEL.exe
-   Ukuran  : 1.88 MB (1975155 bytes)
-   SHA-256 : 50238907b7944d68c6689580edfa35fb9890d6274e9902f89b045d5b5bbc356f
+   Ukuran  : 1.91 MB (2007088 bytes)
+   SHA-256 : aa4121c09735e037152121d26fca7de03a5e740b6032bf70ebc1283e882b3757
 
-2. Windows Setup Installer (.exe) [DIREKOMENDASIKAN UNTUK PC LAIN]:
-   Lokasi  : D:\BelOtomatisSekolah\release\KRONABEL_Setup_v1.2.4.exe
-   Ukuran  : 45.64 MB (47852146 bytes)
-   SHA-256 : d0357d41e21ba1d8b862bce1e539962d051274ecde6b5535fd5e436021f163ab
-
-3. Paket Portable (.zip) [TINGGAL EKSTRAK TANPA INSTAL]:
-   Lokasi  : D:\BelOtomatisSekolah\release\KRONABEL_Portable_v1.2.4.zip
-   Ukuran  : 79.80 MB (83677286 bytes)
-   SHA-256 : 82a82b4c6dbd282d382319e973de5c9bd0461a6d8ab7c4aba1eaea7fba6b7761
+2. Windows Setup Installer (.exe) [SATU-SATUNYA PAKET DISTRIBUSI RESMI]:
+   Lokasi  : D:\BelOtomatisSekolah\release\KRONABEL_Setup_v1.2.5.exe
+   Ukuran  : 45.67 MB (47884739 bytes)
+   SHA-256 : 115776e7f45b9fb9dff54117bd5db622e07590cefdd4c15aa806ece8f4c58122
 
 DIREKTORI DATA PENGGUNA PERSISTEN (OTOMATIS DIBUAT DI PC TUJUAN):
    %APPDATA%\KRONABEL\data\bel_sekolah.db

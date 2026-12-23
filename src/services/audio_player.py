@@ -112,7 +112,17 @@ class AudioPlayer(QObject):
         self._winmm_poll_timer.setInterval(500)
         self._winmm_poll_timer.timeout.connect(self._poll_winmm_status)
 
-        self.set_volume(80)  # Default volume 80%
+        # Muat volume tersimpan saat startup (default 80 jika belum dikonfigurasi)
+        saved_vol_str = "80"
+        try:
+            saved_vol_str = self.settings_repo.get("volume", "80")
+        except Exception:
+            saved_vol_str = "80"
+        try:
+            saved_vol = max(0, min(100, int(saved_vol_str)))
+        except (TypeError, ValueError):
+            saved_vol = 80
+        self.set_volume(saved_vol)
 
         # Hubungkan sinyal internal Qt Multimedia
         self.player.playbackStateChanged.connect(self._on_playback_state_changed)
@@ -265,8 +275,14 @@ class AudioPlayer(QObject):
                     self.output_mode,
                 )
                 curr_vol = self.audio_output.volume()
-                self.audio_output.setDevice(target_device)
-                self.audio_output.setVolume(curr_vol)
+                # Lindungi callback state agar pemanggilan setDevice saat playback tidak memicu false COMPLETED (F-16)
+                prev_suppress = self._suppress_callbacks
+                self._suppress_callbacks = True
+                try:
+                    self.audio_output.setDevice(target_device)
+                    self.audio_output.setVolume(curr_vol)
+                finally:
+                    self._suppress_callbacks = prev_suppress
                 self.audio_device_switched.emit(target_device.description())
                 return True
 
@@ -274,7 +290,6 @@ class AudioPlayer(QObject):
         except Exception as e:
             logger.error("Terjadi kesalahan saat memperbarui perangkat audio output: %s", e)
             return False
-        self.player.errorOccurred.connect(self._on_error_occurred)
 
     def _set_status(self, new_status: AudioStatus, message: str = "") -> None:
         self.status = new_status
@@ -534,8 +549,17 @@ class AudioPlayer(QObject):
         return True
 
     def _start_winmm_playback(self, path: Path, session_id: Optional[int] = None) -> bool:
-        """Memulai pemutaran menggunakan WinMM MCI."""
+        """Memulai pemutaran menggunakan WinMM MCI sambil memastikan QMediaPlayer tidak ikut memutar (mencegah audio ganda)."""
         active_sid = session_id if session_id is not None else self.active_session_id
+        prev_suppress = self._suppress_callbacks
+        self._suppress_callbacks = True
+        try:
+            self.player.stop()
+        except Exception:
+            pass
+        finally:
+            self._suppress_callbacks = prev_suppress
+
         if self._winmm.play(path, volume=self.get_volume()):
             self.active_session_id = active_sid
             self._using_winmm = True

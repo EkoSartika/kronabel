@@ -28,7 +28,8 @@ class LoginDialog(QDialog):
         super().__init__(parent)
         self.auth = auth_service
         self.setWindowTitle("Login Pengelola Bel")
-        self.setFixedSize(380, 260)
+        self.setMinimumSize(360, 240)
+        self.resize(390, 270)
         self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.Dialog)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, is_dwm_composition_enabled())
         self.setAttribute(Qt.WidgetAttribute.WA_QuitOnClose, False)
@@ -197,6 +198,12 @@ class LoginDialog(QDialog):
             self.show_pw_cb.setText("Tampilkan Password")
 
     def _on_login(self):
+        locked, remaining = self.auth.is_locked_out()
+        if locked:
+            self.error_label.setText(f"Terlalu banyak percobaan gagal. Coba lagi dalam {remaining} detik.")
+            self.error_label.setVisible(True)
+            return
+
         password = self.password_input.text()
         if not password:
             self.error_label.setText("Harap masukkan password.")
@@ -207,7 +214,13 @@ class LoginDialog(QDialog):
         if self.auth.verify_password(password):
             self.accept()
         else:
-            self.error_label.setText("Password salah. Silakan coba lagi.")
+            locked_now, remaining_now = self.auth.is_locked_out()
+            if locked_now:
+                self.error_label.setText(
+                    f"Password salah berkali-kali. Terkunci sementara selama {remaining_now} detik."
+                )
+            else:
+                self.error_label.setText("Password salah. Silakan coba lagi.")
             self.error_label.setVisible(True)
             self.password_input.selectAll()
             self.password_input.setFocus()
@@ -221,7 +234,8 @@ class SetupPasswordDialog(QDialog):
         self.auth = auth_service
         self.is_initial = is_initial
         self.setWindowTitle("Buat Password Pengelola" if is_initial else "Ganti Password Pengelola")
-        self.setFixedSize(390, 360 if not is_initial else 310)
+        self.setMinimumSize(370, 340 if not is_initial else 290)
+        self.resize(400, 370 if not is_initial else 320)
         self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.Dialog)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, is_dwm_composition_enabled())
         self.setAttribute(Qt.WidgetAttribute.WA_QuitOnClose, False)

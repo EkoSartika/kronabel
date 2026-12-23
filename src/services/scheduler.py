@@ -16,8 +16,8 @@ from PySide6.QtCore import QObject, QTimer, Signal
 
 from src.core.config import DAYS_OF_WEEK
 from src.database.db import DatabaseManager
-from src.database.repositories import BellLogRepository, ProfileRepository, ScheduleRepository
-from src.models.models import BellLog, Schedule
+from src.database.repositories import BellLogRepository, ProfileRepository, ScheduleRepository, SettingsRepository
+from src.models.models import BellLog, Profile, Schedule
 from src.services.audio_player import AudioPlayer, AudioStatus
 from src.services.clock_service import IClock, SystemClock
 
@@ -26,6 +26,8 @@ logger = logging.getLogger(__name__)
 
 class SchedulerService(QObject):
     """Layanan Penjadwalan Otomatis Bel Sekolah."""
+
+    GRACE_WINDOW_SECONDS = 5
 
     # Sinyal perubahan status scheduler (True = Aktif, False = Berhenti)
     status_changed = Signal(bool)
@@ -52,23 +54,67 @@ class SchedulerService(QObject):
         self.profile_repo = ProfileRepository(db)
         self.schedule_repo = ScheduleRepository(db)
         self.log_repo = BellLogRepository(db)
+        self.settings_repo = SettingsRepository(db)
 
         self.is_active: bool = False
         self._current_log_id: Optional[int] = None
         self._last_checked_day: str = self.clock.today_str()
+        self.last_next_schedule: Optional[Schedule] = None
 
-        # Cache memori untuk pencegahan eksekusi berulang dalam satu sesi: (date_str, schedule_id)
+        # Antrean pemutaran untuk kebijakan sibuk 'queue'
+        self._bell_queue: list[dict] = []
+
+        # Cache memori untuk pencegahan eksekusi berulang:
+        # _executed_time_cache memakai (date_str, schedule_id, bell_time) untuk mengizinkan edit jam di hari yang sama (F-08),
+        # sedangkan _executed_cache menjaga kompatibilitas inspeksi (date_str, schedule_id).
         self._executed_cache: Set[Tuple[str, int]] = set()
+        self._executed_time_cache: Set[Tuple[str, int, str]] = set()
+
+        # Cache ringan profil & jadwal agar polling idle tidak membuka koneksi SQLite terus-menerus (F-18)
+        self._cached_revision: int = -1
+        self._cached_profile: Optional[Profile] = None
+        self._cached_schedules_by_day: dict[str, list[Schedule]] = {}
 
         # Timer periodik evaluasi (1000 ms)
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._tick)
 
-        # Hubungkan sinyal dari audio player untuk sinkronisasi riwayat
+        # Hubungkan sinyal dari audio player untuk sinkronisasi riwayat & antrean
         self.audio_player.playback_completed.connect(self._on_playback_completed)
         self.audio_player.playback_failed.connect(self._on_playback_failed)
         if hasattr(self.audio_player, "playback_interrupted"):
             self.audio_player.playback_interrupted.connect(self._on_playback_interrupted)
+
+    def invalidate_cache(self) -> None:
+        """Mengosongkan cache jadwal agar pemuatan ulang DB langsung dilakukan pada tick berikutnya."""
+        self._cached_revision = -1
+        self._cached_schedules_by_day.clear()
+
+    def clear_queue(self) -> None:
+        """Mengosongkan antrean bel yang tertunda (misal saat tombol Emergency Stop ditekan)."""
+        self._bell_queue.clear()
+
+    def get_busy_policy(self) -> str:
+        """Mengembalikan kebijakan pemutaran saat audio sibuk ('interrupt', 'reject', atau 'queue')."""
+        try:
+            policy = (self.settings_repo.get("playback_busy_policy", "interrupt") or "interrupt").strip().lower()
+        except Exception:
+            policy = "interrupt"
+        return policy if policy in ("reject", "interrupt", "queue") else "interrupt"
+
+    def _ensure_schedule_cache(self) -> Optional[Profile]:
+        """Memastikan cache profil aktif & jadwal sinkron dengan revisi database terbaru."""
+        current_rev = getattr(self.db, "data_revision", -1)
+        if current_rev == -1 or self._cached_revision != current_rev:
+            self._cached_profile = self.profile_repo.get_active()
+            self._cached_schedules_by_day.clear()
+            self._cached_revision = current_rev
+        return self._cached_profile
+
+    def _get_day_schedules_cached(self, profile_id: int, day_name: str) -> list[Schedule]:
+        if day_name not in self._cached_schedules_by_day:
+            self._cached_schedules_by_day[day_name] = self.schedule_repo.get_by_profile_and_day(profile_id, day_name)
+        return self._cached_schedules_by_day[day_name]
 
     def start(self) -> None:
         """Mengaktifkan mesin penjadwal otomatis."""
@@ -84,6 +130,7 @@ class SchedulerService(QObject):
         if self.is_active:
             self.is_active = False
             self._timer.stop()
+            self.last_next_schedule = None
             logger.info("Scheduler Otomatis dihentikan.")
             self.status_changed.emit(False)
             self.next_bell_updated.emit(None, None, None)
@@ -140,6 +187,7 @@ class SchedulerService(QObject):
         if today != self._last_checked_day:
             self._last_checked_day = today
             self._executed_cache.clear()
+            self._executed_time_cache.clear()
 
         # 2. Evaluasi jadwal yang jatuh tempo jika scheduler aktif
         if self.is_active:
@@ -147,44 +195,55 @@ class SchedulerService(QObject):
             self._update_next_bell()
 
     def _evaluate_current_schedules(self) -> None:
-        """Memeriksa apakah ada jadwal yang jatuh tempo pada detik ini."""
+        """Memeriksa jadwal yang jatuh tempo dengan jendela toleransi anti-miss 5 detik dan pengamanan idempotensi."""
         if not self.clock.is_school_day():
             return
 
-        active_profile = self.profile_repo.get_active()
+        active_profile = self._ensure_schedule_cache()
         if not active_profile:
             return
 
+        now = self.clock.now()
         current_day = self.clock.day_name()
-        current_time_str = self.clock.time_str()  # "HH:MM:SS"
         today_date = self.clock.today_str()
 
-        schedules = self.schedule_repo.get_by_profile_and_day(active_profile.id, current_day)
+        schedules = self._get_day_schedules_cached(active_profile.id, current_day)
         for s in schedules:
-            if not s.is_enabled:
+            if not s.is_enabled or not s.bell_time:
                 continue
 
-            # Kecocokan waktu tepat pada detik yang dijadwalkan
-            if s.bell_time == current_time_str:
+            try:
+                target_time = datetime.strptime(s.bell_time, "%H:%M:%S").time()
+            except ValueError:
+                continue
+
+            sched_dt = datetime.combine(now.date(), target_time)
+            elapsed = (now - sched_dt).total_seconds()
+
+            # Tangkap jadwal tepat waktu maupun keterlambatan kecil event loop (0..GRACE_WINDOW_SECONDS)
+            if 0 <= elapsed <= self.GRACE_WINDOW_SECONDS:
                 self._trigger_schedule(s, today_date)
 
     def _trigger_schedule(self, schedule: Schedule, today_date: str) -> None:
-        """Mengeksekusi jadwal dengan pengamanan idempotensi dan kebijakan konflik deterministik."""
-        cache_key = (today_date, schedule.id)
+        """Mengeksekusi jadwal dengan pengamanan idempotensi (termasuk jam) dan kebijakan konflik deterministik."""
+        time_key = (today_date, schedule.id, schedule.bell_time)
+        legacy_key = (today_date, schedule.id)
 
-        # 1. Cek cache memori sesi ini
-        if cache_key in self._executed_cache:
-            logger.debug("Jadwal ID %d sudah dieksekusi hari ini (memori cache).", schedule.id)
+        # 1. Cek cache memori sesi ini (menyertakan bell_time agar edit jam baru tetap berbunyi)
+        if time_key in self._executed_time_cache:
+            logger.debug("Jadwal ID %d (%s) sudah dieksekusi hari ini (memori cache).", schedule.id, schedule.bell_time)
             return
 
-        # 2. Cek database persisten (idempotensi antar-restart)
-        if self.log_repo.is_schedule_executed_today(schedule.id, today_date):
-            logger.info("Jadwal ID %d sudah dieksekusi hari ini (database log).", schedule.id)
-            self._executed_cache.add(cache_key)
+        # 2. Cek database persisten (menyertakan bell_time agar edit jam baru hari ini tidak terblokir)
+        if self.log_repo.is_schedule_executed_today(schedule.id, today_date, bell_time=schedule.bell_time):
+            logger.info("Jadwal ID %d (%s) sudah dieksekusi hari ini (database log).", schedule.id, schedule.bell_time)
+            self._executed_time_cache.add(time_key)
+            self._executed_cache.add(legacy_key)
             return
 
         # Catat klaim eksekusi segera ke cache agar tidak dieksekusi ulang
-        self._executed_cache.add(cache_key)
+        self._executed_time_cache.add(time_key)
+        self._executed_cache.add(legacy_key)
         now_iso = self.clock.now().isoformat()
 
         # 3. Kebijakan Konflik Deterministik:
@@ -219,9 +278,39 @@ class SchedulerService(QObject):
                 logger.warning("Gagal memancarkan sinyal schedule_missed: %s", e)
             return
 
-        # Jika ada bel otomatis sebelumnya yang masih berjalan, hentikan terlebih dahulu
+        # Jika ada bel otomatis sebelumnya yang masih berjalan, terapkan playback_busy_policy
         if self.audio_player.status in (AudioStatus.PLAYING, AudioStatus.LOADING):
-            self.audio_player.stop(reason=f"Diinterupsi oleh jadwal otomatis baru: {schedule.event_name}")
+            policy = self.get_busy_policy()
+            if policy == "reject":
+                msg = f"Jadwal '{schedule.event_name}' ditolak oleh kebijakan sibuk 'reject'."
+                logger.warning(msg)
+                self.log_repo.add_log(
+                    BellLog(
+                        id=None,
+                        schedule_id=schedule.id,
+                        scheduled_at=f"{today_date}T{schedule.bell_time}",
+                        executed_at=now_iso,
+                        event_name=schedule.event_name,
+                        execution_mode="OTOMATIS",
+                        status="missed",
+                        message=msg,
+                    )
+                )
+                return
+            elif policy == "queue":
+                if len(self._bell_queue) < 10:
+                    self._bell_queue.append({
+                        "audio_id": schedule.audio_id,
+                        "event_name": schedule.event_name,
+                        "audio_path": schedule.audio_path,
+                        "mode": "OTOMATIS",
+                        "schedule_id": schedule.id,
+                        "scheduled_at": f"{today_date}T{schedule.bell_time}",
+                    })
+                    logger.info("Jadwal otomatis '%s' dimasukkan ke antrean sibuk.", schedule.event_name)
+                return
+            else:
+                self.audio_player.stop(reason=f"Diinterupsi oleh jadwal otomatis baru: {schedule.event_name}")
 
         # 4. Buat catatan riwayat dengan status awal 'playing'
         log = BellLog(
@@ -306,28 +395,85 @@ class SchedulerService(QObject):
         audio_path: Optional[str | Path] = None,
     ) -> bool:
         """
-        Membunyikan bel secara manual atas permintaan operator.
-        - Menginterupsi (menghentikan) audio otomatis maupun manual yang sedang berjalan.
-        - Tidak menonaktifkan scheduler otomatis, tidak mengubah jadwal/profil, dan dicatat terpisah.
+        Membunyikan bel secara manual atas permintaan operator sesuai playback_busy_policy:
+        - 'interrupt' (default): menghentikan audio aktif & langsung memutar bel manual.
+        - 'reject': menolak bel baru jika pemutar sedang sibuk agar tidak memotong audio aktif.
+        - 'queue': mengantrekan bel manual untuk diputar segera setelah audio aktif selesai.
         """
-        # 1. Jika sedang ada audio aktif (otomatis atau manual), hentikan terlebih dahulu
         if self.audio_player.status in (AudioStatus.PLAYING, AudioStatus.LOADING):
-            self.audio_player.stop(reason=f"Diinterupsi oleh {event_name}")
+            policy = self.get_busy_policy()
+            if policy == "reject":
+                logger.warning(
+                    "Pemutaran manual '%s' ditolak (kebijakan sibuk='reject', audio '%s' masih aktif).",
+                    event_name,
+                    self.audio_player.current_title,
+                )
+                self.log_repo.add_log(
+                    BellLog(
+                        id=None,
+                        schedule_id=None,
+                        scheduled_at=None,
+                        executed_at=self.clock.now().isoformat(),
+                        event_name=event_name,
+                        execution_mode="MANUAL",
+                        status="missed",
+                        message=f"Ditolak oleh kebijakan sibuk 'reject' karena '{self.audio_player.current_title}' masih berjalan.",
+                    )
+                )
+                return False
+            elif policy == "queue":
+                if len(self._bell_queue) < 10:
+                    self._bell_queue.append({
+                        "audio_id": audio_id,
+                        "event_name": event_name,
+                        "audio_path": audio_path,
+                        "mode": "MANUAL",
+                        "schedule_id": None,
+                        "scheduled_at": None,
+                    })
+                    logger.info("Bel manual '%s' ditambahkan ke antrean (posisi %d).", event_name, len(self._bell_queue))
+                return True
+            else:
+                self.audio_player.stop(reason=f"Diinterupsi oleh {event_name}")
 
+        return self._execute_bell_playback(
+            audio_id=audio_id,
+            event_name=event_name,
+            audio_path=audio_path,
+            mode="MANUAL",
+            schedule_id=None,
+            scheduled_at=None,
+        )
+
+    def _execute_bell_playback(
+        self,
+        *,
+        audio_id: Optional[int],
+        event_name: str,
+        audio_path: Optional[str | Path],
+        mode: str,
+        schedule_id: Optional[int],
+        scheduled_at: Optional[str],
+    ) -> bool:
+        """Menjalankan pemutaran bel langsung dan mencatat riwayat eksekusi."""
         now_iso = self.clock.now().isoformat()
         log = BellLog(
             id=None,
-            schedule_id=None,
-            scheduled_at=None,
+            schedule_id=schedule_id,
+            scheduled_at=scheduled_at,
             executed_at=now_iso,
             event_name=event_name,
-            execution_mode="MANUAL",
+            execution_mode=mode,
             status="playing",
-            message=f"Dibunyikan secara manual oleh operator: {event_name}",
+            message=(
+                f"Dibunyikan secara manual oleh operator: {event_name}"
+                if mode == "MANUAL"
+                else f"Memulai pemutaran bel otomatis: {event_name}"
+            ),
         )
         log_id = self.log_repo.add_log(log)
         self._current_log_id = log_id
-        self.bell_triggered.emit(event_name, None, "MANUAL")
+        self.bell_triggered.emit(event_name, schedule_id, mode)
 
         success = False
         if audio_path:
@@ -335,7 +481,7 @@ class SchedulerService(QObject):
                 audio_path,
                 title=event_name,
                 interrupt=True,
-                mode="MANUAL",
+                mode=mode,
                 audio_id=audio_id,
             )
         elif audio_id:
@@ -343,7 +489,7 @@ class SchedulerService(QObject):
                 audio_id,
                 fallback_title=event_name,
                 interrupt=True,
-                mode="MANUAL",
+                mode=mode,
             )
         else:
             available_audios = self.audio_player.audio_repo.get_all()
@@ -353,7 +499,7 @@ class SchedulerService(QObject):
                     first_audio.stored_path,
                     title=event_name,
                     interrupt=True,
-                    mode="MANUAL",
+                    mode=mode,
                     audio_id=first_audio.id,
                 )
             else:
@@ -372,12 +518,28 @@ class SchedulerService(QObject):
 
         return True
 
+    def _process_next_queued_bell(self) -> None:
+        """Memutar bel berikutnya dalam antrean jika audio pemutar telah selesai."""
+        if not self._bell_queue:
+            return
+        if self.audio_player.status in (AudioStatus.PLAYING, AudioStatus.LOADING):
+            return
+        next_item = self._bell_queue.pop(0)
+        self._execute_bell_playback(
+            audio_id=next_item["audio_id"],
+            event_name=next_item["event_name"],
+            audio_path=next_item["audio_path"],
+            mode=next_item["mode"],
+            schedule_id=next_item["schedule_id"],
+            scheduled_at=next_item["scheduled_at"],
+        )
+
     def get_next_bell(self) -> Tuple[Optional[Schedule], Optional[int]]:
         """
         Mencari jadwal bel aktif berikutnya berdasarkan profil aktif dan waktu aktual saat ini.
         Mengembalikan: (Schedule berikutnya, detik tersisa menuju bel).
         """
-        active_profile = self.profile_repo.get_active()
+        active_profile = self._ensure_schedule_cache()
         if not active_profile:
             return None, None
 
@@ -387,7 +549,7 @@ class SchedulerService(QObject):
 
         # 1. Periksa jadwal yang tersisa hari ini
         if current_day in DAYS_OF_WEEK:
-            today_schedules = self.schedule_repo.get_by_profile_and_day(active_profile.id, current_day)
+            today_schedules = self._get_day_schedules_cached(active_profile.id, current_day)
             for s in today_schedules:
                 if s.is_enabled and s.bell_time > current_time_str:
                     target_time = datetime.strptime(s.bell_time, "%H:%M:%S").time()
@@ -404,7 +566,7 @@ class SchedulerService(QObject):
             next_day_name = DAY_NAMES_MAP.get(english_next_day, english_next_day)
 
             if next_day_name in day_names_list:
-                schedules = self.schedule_repo.get_by_profile_and_day(active_profile.id, next_day_name)
+                schedules = self._get_day_schedules_cached(active_profile.id, next_day_name)
                 active_schedules = [s for s in schedules if s.is_enabled]
                 if active_schedules:
                     earliest_s = active_schedules[0]
@@ -418,6 +580,7 @@ class SchedulerService(QObject):
     def _update_next_bell(self) -> None:
         """Memancarkan sinyal jadwal berikutnya dan hitung mundurnya."""
         next_s, seconds = self.get_next_bell()
+        self.last_next_schedule = next_s
         if next_s:
             self.next_bell_updated.emit(next_s.event_name, next_s.bell_time, seconds)
         else:
@@ -427,11 +590,13 @@ class SchedulerService(QObject):
         if self._current_log_id:
             self.log_repo.update_status(self._current_log_id, "completed", "Pemutaran bel selesai.")
             self._current_log_id = None
+        self._process_next_queued_bell()
 
     def _on_playback_failed(self, error_message: str) -> None:
         if self._current_log_id:
             self.log_repo.update_status(self._current_log_id, "failed", f"Gagal: {error_message}")
             self._current_log_id = None
+        self._process_next_queued_bell()
 
     def _on_playback_interrupted(self, reason: str) -> None:
         if self._current_log_id:

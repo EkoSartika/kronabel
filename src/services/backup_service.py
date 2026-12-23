@@ -56,10 +56,15 @@ class BackupService:
     def __init__(self, db: DatabaseManager):
         self.db = db
 
-    def create_backup(self, target_zip_path: str | Path) -> Dict[str, Any]:
+    def create_backup(
+        self,
+        target_zip_path: str | Path,
+        allow_missing_audio: bool = False,
+    ) -> Dict[str, Any]:
         """
-        Membuat paket cadangan lengkap (Database + File Audio + Pengaturan + Manifest) dalam format ZIP.
+        Membuat paket cadangan lengkap (Database + File Audio + Background Kustom + Pengaturan + Manifest) dalam format ZIP.
         Menggunakan SQLite Backup API agar aman dari WAL concurrency lock.
+        Jika `allow_missing_audio=True`, berkas audio yang hilang di disk dilewati secara individual dan dilaporkan.
         """
         target_path = Path(target_zip_path).resolve()
         target_path.parent.mkdir(parents=True, exist_ok=True)
@@ -100,6 +105,11 @@ class BackupService:
 
                 cursor.execute("SELECT id, name, original_filename, stored_path FROM audio_files")
                 audio_records = cursor.fetchall()
+
+                cursor.execute(
+                    "SELECT key, value FROM app_settings WHERE key IN ('clock_background_path', 'main_background_path')"
+                )
+                bg_settings = cursor.fetchall()
             finally:
                 check_conn.close()
 
@@ -114,7 +124,7 @@ class BackupService:
             for a_id, a_name, a_orig, a_path in audio_records:
                 src_audio = Path(a_path)
                 stored_name = src_audio.name
-                if src_audio.exists():
+                if src_audio.exists() and src_audio.is_file():
                     shutil.copy2(src_audio, temp_sounds_dir / stored_name)
                     audio_manifest_list.append({
                         "id": a_id,
@@ -126,12 +136,31 @@ class BackupService:
                 else:
                     missing_audios.append(f"'{a_name}' (ID: {a_id}, Path: {a_path})")
 
-            # Jangan mengklaim backup lengkap jika ada file audio yang hilang di disk
-            if missing_audios:
+            if missing_audios and not allow_missing_audio:
                 raise FileNotFoundError(
                     f"Pencadangan ditolak karena terdapat {len(missing_audios)} file audio yang hilang di disk: "
                     + ", ".join(missing_audios)
                 )
+
+            # 3b. Kumpulkan gambar latar belakang kustom (backgrounds/) jika ada
+            temp_bg_dir = temp_dir_path / "backgrounds"
+            temp_bg_dir.mkdir(parents=True, exist_ok=True)
+            bg_manifest_list = []
+            bg_sources: list[Path] = []
+            user_bg_dir = get_user_data_dir() / "backgrounds"
+            if user_bg_dir.exists() and user_bg_dir.is_dir():
+                bg_sources.extend([p for p in user_bg_dir.iterdir() if p.is_file()])
+            for _, bg_val in bg_settings:
+                if bg_val:
+                    p = Path(bg_val)
+                    if p.exists() and p.is_file() and all(p.name != ex.name for ex in bg_sources):
+                        bg_sources.append(p)
+            for bg_src in bg_sources:
+                shutil.copy2(bg_src, temp_bg_dir / bg_src.name)
+                bg_manifest_list.append({
+                    "filename": bg_src.name,
+                    "sha256": calculate_sha256(bg_src),
+                })
 
             # 4. Buat manifest.json
             now_iso = datetime.now().isoformat()
@@ -147,13 +176,15 @@ class BackupService:
                 "logs_count": logs_count,
                 "audio_files_count": len(audio_manifest_list),
                 "audio_files": audio_manifest_list,
+                "missing_audios": missing_audios,
+                "background_files_count": len(bg_manifest_list),
+                "background_files": bg_manifest_list,
             }
 
             manifest_file = temp_dir_path / "manifest.json"
             manifest_file.write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
 
-
-            # 5. Arsipkan seluruh file ke dalam ZIP
+            # 5. Arsipkan seluruh file ke dalam ZIP dan verifikasi integritas arsip
             with zipfile.ZipFile(target_path, "w", zipfile.ZIP_DEFLATED) as zip_out:
                 zip_out.write(manifest_file, arcname="manifest.json")
                 zip_out.write(temp_db_copy, arcname="bel_sekolah.db")
@@ -161,6 +192,15 @@ class BackupService:
                 for sound_file in temp_sounds_dir.glob("*"):
                     if sound_file.is_file():
                         zip_out.write(sound_file, arcname=f"sounds/{sound_file.name}")
+
+                for bg_file in temp_bg_dir.glob("*"):
+                    if bg_file.is_file():
+                        zip_out.write(bg_file, arcname=f"backgrounds/{bg_file.name}")
+
+            with zipfile.ZipFile(target_path, "r") as zip_check:
+                bad_entry = zip_check.testzip()
+                if bad_entry is not None:
+                    raise ValueError(f"Verifikasi CRC arsip backup gagal pada entri: {bad_entry}")
 
         logger.info("Cadangan berhasil dibuat di: %s", target_path)
         return {
@@ -171,6 +211,8 @@ class BackupService:
             "schedules_count": schedules_count,
             "logs_count": logs_count,
             "audio_files_count": len(audio_manifest_list),
+            "background_files_count": len(bg_manifest_list),
+            "missing_audios": missing_audios,
         }
 
     def inspect_backup(self, zip_path: str | Path) -> Dict[str, Any]:
@@ -186,6 +228,10 @@ class BackupService:
             raise ValueError("File bukan merupakan arsip ZIP cadangan yang valid.")
 
         with zipfile.ZipFile(path, "r") as z:
+            bad_entry = z.testzip()
+            if bad_entry is not None:
+                raise ValueError(f"Arsip ZIP rusak pada entri: {bad_entry}")
+
             namelist = z.namelist()
             if "manifest.json" not in namelist:
                 raise ValueError("Arsip tidak memiliki manifest.json yang valid.")
@@ -254,7 +300,7 @@ class BackupService:
             backup_folder.mkdir(parents=True, exist_ok=True)
             pre_backup_path = backup_folder / f"pre_restore_{timestamp}.zip"
             try:
-                self.create_backup(pre_backup_path)
+                self.create_backup(pre_backup_path, allow_missing_audio=True)
                 logger.info("Backup otomatis sebelum restore tersimpan di: %s", pre_backup_path)
             except Exception as e:
                 logger.warning("Gagal membuat backup otomatis pra-pemulihan: %s", e)
@@ -290,7 +336,7 @@ class BackupService:
             finally:
                 active_conn.close()
 
-            # 5. Pulihkan file audio ke direktori sounds
+            # 5. Pulihkan file audio & gambar latar kustom
             target_sounds_dir = get_audio_storage_dir()
             target_sounds_dir.mkdir(parents=True, exist_ok=True)
 
@@ -300,7 +346,15 @@ class BackupService:
                     if sound_file.is_file():
                         shutil.copy2(sound_file, target_sounds_dir / sound_file.name)
 
-            # 6. Perbarui stored_path pada database aktif agar konsisten dengan lokasi absolut terkini
+            target_bg_dir = get_user_data_dir() / "backgrounds"
+            target_bg_dir.mkdir(parents=True, exist_ok=True)
+            staged_bg = staging_path / "backgrounds"
+            if staged_bg.exists() and staged_bg.is_dir():
+                for bg_file in staged_bg.glob("*"):
+                    if bg_file.is_file():
+                        shutil.copy2(bg_file, target_bg_dir / bg_file.name)
+
+            # 6. Perbarui stored_path audio & path latar belakang di database aktif ke lokasi terkini
             with self.db.session() as conn:
                 cursor = conn.cursor()
                 cursor.execute("SELECT id, stored_path FROM audio_files")
@@ -313,6 +367,19 @@ class BackupService:
                             "UPDATE audio_files SET stored_path = ? WHERE id = ?",
                             (str(new_path), row["id"])
                         )
+                for bg_key in ("clock_background_path", "main_background_path"):
+                    bg_row = cursor.execute(
+                        "SELECT value FROM app_settings WHERE key = ?",
+                        (bg_key,),
+                    ).fetchone()
+                    if bg_row and bg_row["value"]:
+                        old_bg = Path(bg_row["value"])
+                        new_bg = target_bg_dir / old_bg.name
+                        if new_bg.exists():
+                            cursor.execute(
+                                "UPDATE app_settings SET value = ? WHERE key = ?",
+                                (str(new_bg), bg_key),
+                            )
 
         logger.info("Pemulihan cadangan dari %s selesai.", zip_path)
         return {

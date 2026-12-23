@@ -19,7 +19,7 @@ import sys
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent
-APP_VERSION = "1.2.4"
+APP_VERSION = "1.2.5"
 
 DIST_DIR = BASE_DIR / "dist"
 BUILD_DIR = BASE_DIR / "build" / "KRONABEL"
@@ -87,14 +87,17 @@ def sync_bundled_sounds() -> None:
     if appdata:
         copied = 0
         for folder_name in ["KRONABEL", "BelOtomatisSekolah"]:
-            user_sounds = Path(appdata) / folder_name / "sounds"
-            if user_sounds.exists():
-                for audio_file in user_sounds.glob("*.*"):
-                    if audio_file.suffix.lower() in (".mp3", ".wav"):
-                        dst = assets_sounds / audio_file.name
-                        if not dst.exists() or dst.stat().st_size != audio_file.stat().st_size:
-                            shutil.copy2(audio_file, dst)
-                            copied += 1
+            try:
+                user_sounds = Path(appdata) / folder_name / "sounds"
+                if user_sounds.exists():
+                    for audio_file in user_sounds.glob("*.*"):
+                        if audio_file.suffix.lower() in (".mp3", ".wav"):
+                            dst = assets_sounds / audio_file.name
+                            if not dst.exists() or dst.stat().st_size != audio_file.stat().st_size:
+                                shutil.copy2(audio_file, dst)
+                                copied += 1
+            except OSError:
+                pass
         if copied:
             print(f"Disinkronkan {copied} berkas audio bawaan ke {assets_sounds}")
 

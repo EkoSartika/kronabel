@@ -68,8 +68,28 @@ class HistoryPage(QWidget):
 
     def _setup_ui(self) -> None:
         main_layout = QVBoxLayout(self)
-        main_layout.setContentsMargins(20, 16, 20, 16)
-        main_layout.setSpacing(14)
+        main_layout.setContentsMargins(16, 12, 16, 12)
+        main_layout.setSpacing(10)
+
+        self.setStyleSheet(
+            """
+            QPushButton#BtnSecondary {
+                background-color: #f1f5f9;
+                color: #334155;
+                border: 1px solid #cbd5e1;
+                border-radius: 6px;
+                font-weight: 600;
+            }
+            QPushButton#BtnSecondary:hover {
+                background-color: #e2e8f0;
+                color: #0f172a;
+            }
+            QPushButton#BtnSecondary:disabled {
+                color: #94a3b8;
+                background-color: #f8fafc;
+            }
+            """
+        )
 
         # 1. Filter Card Bar
         filter_card = QFrame()
@@ -224,14 +244,14 @@ class HistoryPage(QWidget):
             """
         )
         filter_layout = QVBoxLayout(filter_card)
-        filter_layout.setContentsMargins(10, 10, 10, 10)
-        filter_layout.setSpacing(10)
+        filter_layout.setContentsMargins(10, 8, 10, 8)
+        filter_layout.setSpacing(6)
 
         # Baris 1: Filter Tanggal & Pencarian
         row1_layout = QHBoxLayout()
-        row1_layout.setSpacing(10)
+        row1_layout.setSpacing(6)
 
-        self.chk_date_filter = QCheckBox("Filter Tanggal:")
+        self.chk_date_filter = QCheckBox("Tanggal:")
         self.chk_date_filter.setChecked(True)
         self.chk_date_filter.toggled.connect(self._on_date_filter_toggled)
         row1_layout.addWidget(self.chk_date_filter)
@@ -241,60 +261,69 @@ class HistoryPage(QWidget):
         self.date_start.setCalendarPopup(True)
         self.date_start.setDate(today.addDays(-30))
         self.date_start.setEnabled(True)
-        self.date_start.setMinimumWidth(110)
+        self.date_start.setMinimumWidth(92)
         self.date_start.dateChanged.connect(self._apply_filters)
         cal_start = self.date_start.calendarWidget()
         if cal_start:
             cal_start.setGridVisible(True)
         row1_layout.addWidget(self.date_start)
 
-        lbl_to = QLabel("s/d")
+        lbl_to = QLabel("-")
         row1_layout.addWidget(lbl_to)
 
         self.date_end = QDateEdit()
         self.date_end.setCalendarPopup(True)
         self.date_end.setDate(today)
         self.date_end.setEnabled(True)
-        self.date_end.setMinimumWidth(110)
+        self.date_end.setMinimumWidth(92)
         self.date_end.dateChanged.connect(self._apply_filters)
         cal_end = self.date_end.calendarWidget()
         if cal_end:
             cal_end.setGridVisible(True)
         row1_layout.addWidget(self.date_end)
 
-        row1_layout.addSpacing(12)
+        row1_layout.addSpacing(4)
 
-        lbl_search = QLabel("Cari Kegiatan:")
+        lbl_search = QLabel("Cari:")
         row1_layout.addWidget(lbl_search)
 
         self.txt_search = QLineEdit()
-        self.txt_search.setPlaceholderText("Ketik nama kegiatan...")
-        self.txt_search.setMinimumWidth(150)
+        self.txt_search.setPlaceholderText("Nama kegiatan...")
+        self.txt_search.setMinimumWidth(85)
         self.txt_search.returnPressed.connect(self._apply_filters)
         row1_layout.addWidget(self.txt_search, 1)
 
         filter_layout.addLayout(row1_layout)
 
-        # Baris 2: Filter Metode, Status, dan Tombol Aksi
-        row2_layout = QHBoxLayout()
-        row2_layout.setSpacing(8)
+        # Baris 2: Filter Metode, Status, dan Tombol Aksi (Adaptif untuk layar sempit)
+        self._filter_outer_grid = filter_layout
+        row2_wrapper = QWidget()
+        row2_wrapper.setObjectName("HistoryRow2")
+        row2_wrapper.setStyleSheet("QWidget#HistoryRow2 { background: transparent; border: none; }")
+        self._row2_grid = QHBoxLayout(row2_wrapper)
+        self._row2_grid.setContentsMargins(0, 0, 0, 0)
+        self._row2_grid.setSpacing(6)
 
         lbl_mode = QLabel("Metode:")
-        row2_layout.addWidget(lbl_mode)
+        self._row2_grid.addWidget(lbl_mode)
 
         self.cmb_mode = QComboBox()
-        self.cmb_mode.setMinimumWidth(130)
-        self.cmb_mode.addItem("Semua Metode", "")
+        self.cmb_mode.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.cmb_mode.setMinimumContentsLength(8)
+        self.cmb_mode.setMinimumWidth(86)
+        self.cmb_mode.addItem("Semua", "")
         self.cmb_mode.addItem("Otomatis", "OTOMATIS")
         self.cmb_mode.addItem("Manual", "MANUAL")
         self.cmb_mode.currentIndexChanged.connect(self._apply_filters)
-        row2_layout.addWidget(self.cmb_mode)
+        self._row2_grid.addWidget(self.cmb_mode)
 
         lbl_status = QLabel("Status:")
-        row2_layout.addWidget(lbl_status)
+        self._row2_grid.addWidget(lbl_status)
 
         self.cmb_status = QComboBox()
-        self.cmb_status.setMinimumWidth(170)
+        self.cmb_status.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.cmb_status.setMinimumContentsLength(9)
+        self.cmb_status.setMinimumWidth(100)
         self.cmb_status.addItem("Semua Status", "")
         self.cmb_status.addItem("Berhasil (completed)", "completed")
         self.cmb_status.addItem("Gagal (failed)", "failed")
@@ -302,31 +331,48 @@ class HistoryPage(QWidget):
         self.cmb_status.addItem("Terpotong (interrupted)", "interrupted")
         self.cmb_status.addItem("Sedang Memutar (playing)", "playing")
         self.cmb_status.currentIndexChanged.connect(self._apply_filters)
-        row2_layout.addWidget(self.cmb_status)
+        self._row2_grid.addWidget(self.cmb_status, 1)
 
-        row2_layout.addStretch()
+        filter_layout.addWidget(row2_wrapper)
+
+        self._action_btn_bar = QWidget()
+        self._action_btn_bar.setObjectName("HistoryActionBar")
+        self._action_btn_bar.setStyleSheet("QWidget#HistoryActionBar { background: transparent; border: none; }")
+        action_btn_layout = QHBoxLayout(self._action_btn_bar)
+        action_btn_layout.setContentsMargins(0, 0, 0, 0)
+        action_btn_layout.setSpacing(6)
 
         self.btn_apply = QPushButton("Terapkan")
-        self.btn_apply.setMinimumHeight(30)
-        self.btn_apply.setStyleSheet("padding: 4px 12px; font-weight: 600; font-size: 12px;")
+        self.btn_apply.setMinimumHeight(28)
+        self.btn_apply.setStyleSheet(
+            "QPushButton { background-color: #0284c7; color: #ffffff; border: none; border-radius: 6px; padding: 4px 10px; font-weight: 600; font-size: 11.5px; }"
+            "QPushButton:hover { background-color: #0369a1; }"
+        )
         self.btn_apply.clicked.connect(self._apply_filters)
-        row2_layout.addWidget(self.btn_apply)
+        action_btn_layout.addWidget(self.btn_apply)
 
-        self.btn_reset = QPushButton("Reset Filter")
+        self.btn_reset = QPushButton("Reset")
         self.btn_reset.setObjectName("BtnSecondary")
-        self.btn_reset.setMinimumHeight(30)
-        self.btn_reset.setStyleSheet("padding: 4px 10px; font-size: 12px;")
+        self.btn_reset.setMinimumHeight(28)
+        self.btn_reset.setStyleSheet(
+            "QPushButton#BtnSecondary { background-color: #f1f5f9; color: #334155; border: 1px solid #cbd5e1; border-radius: 6px; padding: 4px 10px; font-weight: 600; font-size: 11.5px; }"
+            "QPushButton#BtnSecondary:hover { background-color: #e2e8f0; color: #0f172a; }"
+        )
         self.btn_reset.clicked.connect(self._reset_filters)
-        row2_layout.addWidget(self.btn_reset)
+        action_btn_layout.addWidget(self.btn_reset)
 
-        self.btn_refresh = QPushButton("Muat Ulang")
+        self.btn_refresh = QPushButton("Segarkan")
         self.btn_refresh.setObjectName("BtnSecondary")
-        self.btn_refresh.setMinimumHeight(30)
-        self.btn_refresh.setStyleSheet("padding: 4px 10px; font-size: 12px;")
+        self.btn_refresh.setMinimumHeight(28)
+        self.btn_refresh.setStyleSheet(
+            "QPushButton#BtnSecondary { background-color: #f1f5f9; color: #334155; border: 1px solid #cbd5e1; border-radius: 6px; padding: 4px 10px; font-weight: 600; font-size: 11.5px; }"
+            "QPushButton#BtnSecondary:hover { background-color: #e2e8f0; color: #0f172a; }"
+        )
         self.btn_refresh.clicked.connect(self.load_history)
-        row2_layout.addWidget(self.btn_refresh)
+        action_btn_layout.addWidget(self.btn_refresh)
 
-        filter_layout.addLayout(row2_layout)
+        self._action_in_row2 = False
+        filter_layout.addWidget(self._action_btn_bar, 0, Qt.AlignmentFlag.AlignRight)
         main_layout.addWidget(filter_card)
 
         # 2. Tabel Riwayat
@@ -393,39 +439,40 @@ class HistoryPage(QWidget):
 
         # 3. Baris Paginasi & Status
         pagination_layout = QHBoxLayout()
-        pagination_layout.setContentsMargins(4, 4, 4, 4)
+        pagination_layout.setContentsMargins(2, 2, 2, 2)
+        pagination_layout.setSpacing(4)
 
         self.lbl_info = QLabel("Memuat data...")
-        self.lbl_info.setStyleSheet("color: #64748b; font-size: 13px; font-weight: 500;")
+        self.lbl_info.setStyleSheet("color: #64748b; font-size: 12px; font-weight: 500;")
         pagination_layout.addWidget(self.lbl_info)
 
         pagination_layout.addStretch()
 
-        self.btn_first = QPushButton("Pertama")
+        self.btn_first = QPushButton("Awal")
         self.btn_first.setObjectName("BtnSecondary")
-        self.btn_first.setStyleSheet("padding: 4px 10px; font-size: 12px;")
+        self.btn_first.setStyleSheet("padding: 4px 8px; font-size: 11.5px;")
         self.btn_first.clicked.connect(self._go_first_page)
         pagination_layout.addWidget(self.btn_first)
 
-        self.btn_prev = QPushButton("Sebelumnya")
+        self.btn_prev = QPushButton("Prev")
         self.btn_prev.setObjectName("BtnSecondary")
-        self.btn_prev.setStyleSheet("padding: 4px 10px; font-size: 12px;")
+        self.btn_prev.setStyleSheet("padding: 4px 8px; font-size: 11.5px;")
         self.btn_prev.clicked.connect(self._go_prev_page)
         pagination_layout.addWidget(self.btn_prev)
 
-        self.lbl_page = QLabel("Halaman 1 / 1")
-        self.lbl_page.setStyleSheet("font-size: 13px; font-weight: 600; color: #1e293b; padding: 0 8px;")
+        self.lbl_page = QLabel("Hal 1/1")
+        self.lbl_page.setStyleSheet("font-size: 12px; font-weight: 600; color: #1e293b; padding: 0 4px;")
         pagination_layout.addWidget(self.lbl_page)
 
-        self.btn_next = QPushButton("Berikutnya")
+        self.btn_next = QPushButton("Next")
         self.btn_next.setObjectName("BtnSecondary")
-        self.btn_next.setStyleSheet("padding: 4px 10px; font-size: 12px;")
+        self.btn_next.setStyleSheet("padding: 4px 8px; font-size: 11.5px;")
         self.btn_next.clicked.connect(self._go_next_page)
         pagination_layout.addWidget(self.btn_next)
 
-        self.btn_last = QPushButton("Terakhir")
+        self.btn_last = QPushButton("Akhir")
         self.btn_last.setObjectName("BtnSecondary")
-        self.btn_last.setStyleSheet("padding: 4px 10px; font-size: 12px;")
+        self.btn_last.setStyleSheet("padding: 4px 8px; font-size: 11.5px;")
         self.btn_last.clicked.connect(self._go_last_page)
         pagination_layout.addWidget(self.btn_last)
 
@@ -594,3 +641,16 @@ class HistoryPage(QWidget):
         self.btn_prev.setEnabled(self.current_page > 1)
         self.btn_next.setEnabled(self.current_page < self.total_pages)
         self.btn_last.setEnabled(self.current_page < self.total_pages)
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        if hasattr(self, "_action_btn_bar") and hasattr(self, "_row2_grid") and hasattr(self, "_filter_outer_grid"):
+            should_inline = self.width() >= 660
+            if should_inline and not self._action_in_row2:
+                self._filter_outer_grid.removeWidget(self._action_btn_bar)
+                self._row2_grid.addWidget(self._action_btn_bar)
+                self._action_in_row2 = True
+            elif not should_inline and self._action_in_row2:
+                self._row2_grid.removeWidget(self._action_btn_bar)
+                self._filter_outer_grid.addWidget(self._action_btn_bar, 0, Qt.AlignmentFlag.AlignRight)
+                self._action_in_row2 = False

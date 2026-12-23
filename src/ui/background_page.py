@@ -48,8 +48,8 @@ class BackgroundPage(QWidget):
 
     def _setup_ui(self):
         main_layout = QVBoxLayout(self)
-        main_layout.setContentsMargins(16, 14, 16, 14)
-        main_layout.setSpacing(10)
+        main_layout.setContentsMargins(14, 12, 14, 12)
+        main_layout.setSpacing(8)
 
         # Header Halaman
         title_box = QVBoxLayout()
@@ -98,11 +98,12 @@ class BackgroundPage(QWidget):
         layout_clock.addWidget(lbl_clock_title)
 
         content_clock = QHBoxLayout()
-        content_clock.setSpacing(18)
+        content_clock.setSpacing(12)
 
-        # Pratinjau Kotak Jam
+        # Pratinjau Kotak Jam (Skalabel agar muat di resolusi sempit)
         self.preview_clock = QLabel()
-        self.preview_clock.setFixedSize(260, 75)
+        self.preview_clock.setMinimumSize(145, 54)
+        self.preview_clock.setMaximumSize(240, 75)
         self.preview_clock.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.preview_clock.setStyleSheet("""
             QLabel {
@@ -123,22 +124,23 @@ class BackgroundPage(QWidget):
             "• Rasio Aspek: <b>~7 : 2</b> (Lanskap Persegi Panjang)<br>"
             "• Format File: PNG, JPG, JPEG, atau WEBP"
         )
+        desc_clock.setWordWrap(True)
         desc_clock.setStyleSheet("font-size: 11.5px; color: #334155; line-height: 1.4; border: none;")
         info_clock.addWidget(desc_clock)
 
         btn_box_clock = QHBoxLayout()
-        btn_box_clock.setSpacing(10)
+        btn_box_clock.setSpacing(8)
 
         self.btn_upload_clock = QPushButton("Pilih Gambar Jam...")
-        self.btn_upload_clock.setFixedHeight(32)
+        self.btn_upload_clock.setFixedHeight(30)
         self.btn_upload_clock.setStyleSheet("""
             QPushButton {
                 background-color: #0284c7;
                 color: #ffffff;
                 font-weight: 700;
-                font-size: 11.5px;
+                font-size: 11px;
                 border-radius: 6px;
-                padding: 0 16px;
+                padding: 0 10px;
                 border: none;
             }
             QPushButton:hover { background-color: #0369a1; }
@@ -147,16 +149,16 @@ class BackgroundPage(QWidget):
         btn_box_clock.addWidget(self.btn_upload_clock)
 
         self.btn_reset_clock = QPushButton("Kembalikan Template")
-        self.btn_reset_clock.setFixedHeight(32)
+        self.btn_reset_clock.setFixedHeight(30)
         self.btn_reset_clock.setStyleSheet("""
             QPushButton {
                 background-color: #f1f5f9;
                 color: #475569;
                 font-weight: 600;
-                font-size: 11.5px;
+                font-size: 11px;
                 border: 1.5px solid #cbd5e1;
                 border-radius: 6px;
-                padding: 0 14px;
+                padding: 0 10px;
             }
             QPushButton:hover { background-color: #e2e8f0; }
         """)
@@ -196,11 +198,12 @@ class BackgroundPage(QWidget):
         layout_main.addWidget(lbl_main_title)
 
         content_main = QHBoxLayout()
-        content_main.setSpacing(18)
+        content_main.setSpacing(12)
 
-        # Pratinjau Panel Utama
+        # Pratinjau Panel Utama (Skalabel)
         self.preview_main = QLabel()
-        self.preview_main.setFixedSize(260, 134)
+        self.preview_main.setMinimumSize(145, 80)
+        self.preview_main.setMaximumSize(240, 126)
         self.preview_main.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.preview_main.setStyleSheet("""
             QLabel {
@@ -221,22 +224,23 @@ class BackgroundPage(QWidget):
             "• Rasio Aspek: <b>~37 : 19</b> (Lanskap Kotak Panel)<br>"
             "• Format File: PNG, JPG, JPEG, atau WEBP"
         )
+        desc_main.setWordWrap(True)
         desc_main.setStyleSheet("font-size: 11.5px; color: #334155; line-height: 1.4; border: none;")
         info_main.addWidget(desc_main)
 
         btn_box_main = QHBoxLayout()
-        btn_box_main.setSpacing(10)
+        btn_box_main.setSpacing(8)
 
         self.btn_upload_main = QPushButton("Pilih Gambar Panel...")
-        self.btn_upload_main.setFixedHeight(32)
+        self.btn_upload_main.setFixedHeight(30)
         self.btn_upload_main.setStyleSheet("""
             QPushButton {
                 background-color: #059669;
                 color: #ffffff;
                 font-weight: 700;
-                font-size: 11.5px;
+                font-size: 11px;
                 border-radius: 6px;
-                padding: 0 16px;
+                padding: 0 10px;
                 border: none;
             }
             QPushButton:hover { background-color: #047857; }
@@ -245,16 +249,16 @@ class BackgroundPage(QWidget):
         btn_box_main.addWidget(self.btn_upload_main)
 
         self.btn_reset_main = QPushButton("Kembalikan Template")
-        self.btn_reset_main.setFixedHeight(32)
+        self.btn_reset_main.setFixedHeight(30)
         self.btn_reset_main.setStyleSheet("""
             QPushButton {
                 background-color: #f1f5f9;
                 color: #475569;
                 font-weight: 600;
-                font-size: 11.5px;
+                font-size: 11px;
                 border: 1.5px solid #cbd5e1;
                 border-radius: 6px;
-                padding: 0 14px;
+                padding: 0 10px;
             }
             QPushButton:hover { background-color: #e2e8f0; }
         """)
@@ -355,19 +359,19 @@ class BackgroundPage(QWidget):
 
         # Tombol Preset Transparansi
         preset_box = QHBoxLayout()
-        preset_box.setSpacing(8)
+        preset_box.setSpacing(6)
 
-        btn_glass = QPushButton("Efek Kaca (60% - Rekomendasi)")
+        btn_glass = QPushButton("Efek Kaca (60%)")
         btn_glass.setFixedHeight(30)
         btn_glass.setStyleSheet("""
             QPushButton {
                 background-color: #e0f2fe;
                 color: #0369a1;
                 font-weight: 700;
-                font-size: 11.5px;
+                font-size: 11px;
                 border: 1px solid #bae6fd;
                 border-radius: 6px;
-                padding: 0 14px;
+                padding: 0 10px;
             }
             QPushButton:hover { background-color: #bae6fd; }
         """)
@@ -381,10 +385,10 @@ class BackgroundPage(QWidget):
                 background-color: #f0fdf4;
                 color: #15803d;
                 font-weight: 700;
-                font-size: 11.5px;
+                font-size: 11px;
                 border: 1px solid #bbf7d0;
                 border-radius: 6px;
-                padding: 0 14px;
+                padding: 0 10px;
             }
             QPushButton:hover { background-color: #bbf7d0; }
         """)
@@ -398,10 +402,10 @@ class BackgroundPage(QWidget):
                 background-color: #f1f5f9;
                 color: #475569;
                 font-weight: 600;
-                font-size: 11.5px;
+                font-size: 11px;
                 border: 1.5px solid #cbd5e1;
                 border-radius: 6px;
-                padding: 0 14px;
+                padding: 0 10px;
             }
             QPushButton:hover { background-color: #e2e8f0; }
         """)

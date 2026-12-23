@@ -8,20 +8,41 @@ from __future__ import annotations
 import hashlib
 import hmac
 import secrets
-from typing import Optional
+import time
+from typing import Tuple
 
 from src.database.repositories import SettingsRepository
 
 
 class AuthService:
-    """Mengelola autentikasi pengelola aplikasi secara lokal dan aman."""
+    """Mengelola autentikasi pengelola aplikasi secara lokal dan aman dengan rate limiting."""
 
     KEY_PASSWORD_HASH = "admin_password_hash"
     KEY_PASSWORD_SALT = "admin_password_salt"
     ITERATIONS = 100_000
+    MAX_FAILED_ATTEMPTS = 5
+    LOCKOUT_SECONDS = 15
 
     def __init__(self, settings_repo: SettingsRepository):
         self.settings = settings_repo
+        self._failed_attempts: int = 0
+        self._lockout_until: float = 0.0
+
+    def is_locked_out(self) -> Tuple[bool, int]:
+        """Mengembalikan status penguncian sementara akibat terlalu banyak percobaan gagal."""
+        if self._lockout_until > 0.0:
+            remaining = self._lockout_until - time.monotonic()
+            if remaining > 0:
+                return True, max(1, int(round(remaining)))
+            # Masa tunggu habis: reset penghitung percobaan
+            self._lockout_until = 0.0
+            self._failed_attempts = 0
+        return False, 0
+
+    def reset_rate_limit(self) -> None:
+        """Mereset penghitung kegagalan login."""
+        self._failed_attempts = 0
+        self._lockout_until = 0.0
 
     def is_password_set(self) -> bool:
         """Memeriksa apakah password pengelola sudah pernah diinisialisasi."""
@@ -50,14 +71,25 @@ class AuthService:
         self.settings.set(self.KEY_PASSWORD_HASH, pw_hash)
 
     def verify_password(self, password: str) -> bool:
-        """Memvalidasi password masukan terhadap hash tersimpan."""
+        """Memvalidasi password masukan terhadap hash tersimpan dengan perlindungan rate limiting."""
         if not self.is_password_set():
             return False
-        
+
+        locked, _ = self.is_locked_out()
+        if locked:
+            return False
+
         salt = self.settings.get(self.KEY_PASSWORD_SALT, "")
         stored_hash = self.settings.get(self.KEY_PASSWORD_HASH, "")
         calculated_hash = self._hash_password(password, salt)
-        return hmac.compare_digest(stored_hash, calculated_hash)
+        if hmac.compare_digest(stored_hash, calculated_hash):
+            self.reset_rate_limit()
+            return True
+
+        self._failed_attempts += 1
+        if self._failed_attempts >= self.MAX_FAILED_ATTEMPTS:
+            self._lockout_until = time.monotonic() + self.LOCKOUT_SECONDS
+        return False
 
     def change_password(self, old_password: str, new_password: str) -> bool:
         """Mengganti password lama dengan password baru setelah verifikasi."""

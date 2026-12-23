@@ -14,6 +14,8 @@ import zipfile
 from pathlib import Path
 import pytest
 
+SETUP_EXE_125 = Path("D:/BelOtomatisSekolah/release/KRONABEL_Setup_v1.2.5.exe")
+PORTABLE_ZIP_125 = Path("D:/BelOtomatisSekolah/release/KRONABEL_Portable_v1.2.5.zip")
 SETUP_EXE_124 = Path("D:/BelOtomatisSekolah/release/KRONABEL_Setup_v1.2.4.exe")
 PORTABLE_ZIP_124 = Path("D:/BelOtomatisSekolah/release/KRONABEL_Portable_v1.2.4.zip")
 SETUP_EXE_123 = Path("D:/BelOtomatisSekolah/release/BelOtomatisSekolah_Setup_v1.2.3.exe")
@@ -21,8 +23,14 @@ PORTABLE_ZIP_123 = Path("D:/BelOtomatisSekolah/release/BelOtomatisSekolah_Portab
 SETUP_EXE_122 = Path("D:/BelOtomatisSekolah/release/BelOtomatisSekolah_Setup_v1.2.2.exe")
 PORTABLE_ZIP_122 = Path("D:/BelOtomatisSekolah/release/BelOtomatisSekolah_Portable_v1.2.2.zip")
 
-SETUP_EXE = SETUP_EXE_124 if SETUP_EXE_124.exists() else (SETUP_EXE_123 if SETUP_EXE_123.exists() else SETUP_EXE_122)
-PORTABLE_ZIP = PORTABLE_ZIP_124 if PORTABLE_ZIP_124.exists() else (PORTABLE_ZIP_123 if PORTABLE_ZIP_123.exists() else PORTABLE_ZIP_122)
+SETUP_EXE = (
+    SETUP_EXE_125 if SETUP_EXE_125.exists()
+    else (SETUP_EXE_124 if SETUP_EXE_124.exists() else (SETUP_EXE_123 if SETUP_EXE_123.exists() else SETUP_EXE_122))
+)
+PORTABLE_ZIP = (
+    PORTABLE_ZIP_125 if PORTABLE_ZIP_125.exists()
+    else (PORTABLE_ZIP_124 if PORTABLE_ZIP_124.exists() else (PORTABLE_ZIP_123 if PORTABLE_ZIP_123.exists() else PORTABLE_ZIP_122))
+)
 INSTALLED_EXE = Path("D:/BelOtomatisSekolah/test_isolated_install/KRONABEL.exe") if Path("D:/BelOtomatisSekolah/test_isolated_install/KRONABEL.exe").exists() else Path("D:/BelOtomatisSekolah/test_isolated_install/BelOtomatisSekolah.exe")
 
 

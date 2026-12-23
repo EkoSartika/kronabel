@@ -262,6 +262,7 @@ def test_dashboard_and_history_table_visibility(qapp, temp_db: DatabaseManager):
 
     # 1. Halaman Riwayat
     history_page = HistoryPage(temp_db)
+    history_page.chk_date_filter.setChecked(False)
     history_page.load_history()
 
     h_table = history_page.table

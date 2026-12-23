@@ -92,10 +92,15 @@ class DatabaseManager:
 
     def __init__(self, db_path: Optional[Path] = None):
         self.db_path = Path(db_path) if db_path else get_db_path()
+        self.data_revision: int = 0
+
+    def bump_revision(self) -> None:
+        self.data_revision += 1
 
     def get_connection(self) -> sqlite3.Connection:
         """Membuka koneksi ke database SQLite dengan konfigurasi optimal."""
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        conn: Optional[sqlite3.Connection] = None
         try:
             conn = sqlite3.connect(
                 str(self.db_path),
@@ -106,11 +111,18 @@ class DatabaseManager:
             conn.execute("PRAGMA foreign_keys = ON;")
             conn.execute("PRAGMA journal_mode = WAL;")
             conn.execute("PRAGMA synchronous = NORMAL;")
+            # Validasi cepat header & skema agar file korup langsung terdeteksi
+            conn.execute("SELECT name FROM sqlite_master LIMIT 1;")
             return conn
         except sqlite3.DatabaseError as e:
             logger.error("Gagal membuka database %s: %s", self.db_path, e)
+            if conn is not None:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
             self._handle_corrupt_database(e)
-            # Coba kembali setelah rekoveri
+            # Coba kembali pada file database bersih setelah salinan korup diamankan
             conn = sqlite3.connect(
                 str(self.db_path),
                 timeout=20.0,
@@ -119,15 +131,27 @@ class DatabaseManager:
             conn.row_factory = sqlite3.Row
             conn.execute("PRAGMA foreign_keys = ON;")
             conn.execute("PRAGMA journal_mode = WAL;")
+            conn.execute("PRAGMA synchronous = NORMAL;")
+            conn.executescript(SCHEMA_SQL)
+            self._seed_default_profiles_if_empty(conn)
+            conn.commit()
             return conn
 
     def _handle_corrupt_database(self, error: Exception) -> None:
-        """Menyelamatkan database rusak dengan membuat cadangan sebelum membuat baru."""
+        """Menyelamatkan database rusak ke berkas .bak terverifikasi sebelum memulihkan DB baru."""
         if self.db_path.exists():
             timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
             backup_path = self.db_path.with_name(f"{self.db_path.stem}_corrupt_{timestamp}.bak")
-            logger.warning("Membuat backup database rusak ke: %s", backup_path)
+            logger.warning("Mengamankan database rusak ke: %s", backup_path)
             shutil.copy2(self.db_path, backup_path)
+            if not backup_path.exists() or backup_path.stat().st_size != self.db_path.stat().st_size:
+                raise IOError(f"Gagal memverifikasi backup database korup di {backup_path}")
+            for suffix in ("-wal", "-shm"):
+                sidecar = self.db_path.with_name(self.db_path.name + suffix)
+                if sidecar.exists():
+                    shutil.copy2(sidecar, backup_path.with_name(backup_path.name + suffix))
+                    sidecar.unlink()
+            self.db_path.unlink()
 
     @contextmanager
     def session(self) -> Generator[sqlite3.Connection, None, None]:
@@ -135,7 +159,10 @@ class DatabaseManager:
         conn = self.get_connection()
         try:
             yield conn
+            changes = conn.total_changes
             conn.commit()
+            if changes > 0:
+                self.bump_revision()
         except Exception:
             conn.rollback()
             raise

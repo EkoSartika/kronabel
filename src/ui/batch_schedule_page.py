@@ -42,7 +42,8 @@ class BatchCopyDayDialog(QDialog):
         super().__init__(parent)
         self.target_day = target_day
         self.setWindowTitle("Salin Jadwal Hari Lain")
-        self.setFixedSize(380, 190)
+        self.setMinimumSize(360, 180)
+        self.resize(380, 190)
         self.setWindowFlags(self.windowFlags() & ~Qt.WindowContextHelpButtonHint)
 
         self.setStyleSheet("""
@@ -166,8 +167,8 @@ class BatchSchedulePage(QWidget):
 
     def _setup_ui(self):
         main_layout = QVBoxLayout(self)
-        main_layout.setContentsMargins(20, 16, 20, 16)
-        main_layout.setSpacing(12)
+        main_layout.setContentsMargins(16, 12, 16, 12)
+        main_layout.setSpacing(10)
 
         # 1. Baris Atas: Judul Halaman & Tombol Aksi Utama
         header_bar = QHBoxLayout()
@@ -252,8 +253,10 @@ class BatchSchedulePage(QWidget):
         lbl_prof = QLabel("Profil:")
         lbl_prof.setStyleSheet("font-weight: 700; color: #064e3b; font-size: 12px; border: none; background: transparent;")
         self.profile_combo = QComboBox()
-        self.profile_combo.setFixedHeight(30)
-        self.profile_combo.setMinimumWidth(150)
+        self.profile_combo.setMinimumHeight(30)
+        self.profile_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.profile_combo.setMinimumContentsLength(10)
+        self.profile_combo.setMinimumWidth(120)
         self.profile_combo.setStyleSheet("""
             QComboBox {
                 color: #0f172a;
@@ -281,8 +284,9 @@ class BatchSchedulePage(QWidget):
         lbl_day = QLabel("Hari:")
         lbl_day.setStyleSheet("font-weight: 700; color: #064e3b; font-size: 12px; border: none; background: transparent;")
         self.day_combo = QComboBox()
-        self.day_combo.setFixedHeight(30)
-        self.day_combo.setMinimumWidth(110)
+        self.day_combo.setMinimumHeight(30)
+        self.day_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.day_combo.setMinimumWidth(90)
         self.day_combo.setStyleSheet("""
             QComboBox {
                 color: #0f172a;
@@ -310,7 +314,8 @@ class BatchSchedulePage(QWidget):
 
         # Indikator status perubahan
         self.status_banner = QLabel("Menampilkan jadwal.")
-        self.status_banner.setStyleSheet("color: #475569; font-size: 12px; font-weight: 500; border: none; background: transparent;")
+        self.status_banner.setWordWrap(True)
+        self.status_banner.setStyleSheet("color: #475569; font-size: 11.5px; font-weight: 500; border: none; background: transparent;")
         filter_layout.addWidget(self.status_banner, 1)
 
         main_layout.addWidget(filter_card)
@@ -348,16 +353,18 @@ class BatchSchedulePage(QWidget):
         """)
 
         header = self.table.horizontalHeader()
-        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Fixed)
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Interactive)
         header.setSectionResizeMode(1, QHeaderView.ResizeMode.Interactive)
         header.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         header.setSectionResizeMode(3, QHeaderView.ResizeMode.Fixed)
         header.setSectionResizeMode(4, QHeaderView.ResizeMode.Fixed)
+        header.setMinimumSectionSize(60)
+        self.table.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
 
-        self.table.setColumnWidth(0, 120)
-        self.table.setColumnWidth(1, 170)
-        self.table.setColumnWidth(3, 80)
-        self.table.setColumnWidth(4, 95)
+        self.table.setColumnWidth(0, 96)
+        self.table.setColumnWidth(1, 145)
+        self.table.setColumnWidth(3, 62)
+        self.table.setColumnWidth(4, 84)
 
         main_layout.addWidget(self.table)
 
@@ -427,6 +434,8 @@ class BatchSchedulePage(QWidget):
 
         # 2. Kode Lagu (ComboBox)
         audio_combo = QComboBox()
+        audio_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        audio_combo.setMinimumContentsLength(10)
         audio_combo.setStyleSheet("""
             QComboBox {
                 color: #0f172a;

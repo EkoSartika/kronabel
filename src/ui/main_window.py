@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QSystemTrayIcon,
     QTableWidget,
     QTableWidgetItem,
@@ -47,6 +48,12 @@ from src.services.scheduler import SchedulerService
 from src.ui.admin_window import AdminWindow
 from src.ui.auth_dialogs import LoginDialog, SetupPasswordDialog
 from src.ui.dialog_helper import patch_qmessagebox
+from src.ui.responsive_helper import (
+    ScaledBgFrame,
+    clamp_window_to_screen,
+    elide_label_text,
+    fit_window_to_screen,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -81,8 +88,6 @@ class MainWindow(QMainWindow):
         self.setAttribute(Qt.WidgetAttribute.WA_QuitOnClose, False)
         if QApplication.instance():
             QApplication.instance().setQuitOnLastWindowClosed(False)
-        self.resize(740, 380)
-        self.setMinimumSize(680, 340)
         self._has_centered = False
         self.tray: Optional[QSystemTrayIcon] = None
 
@@ -90,7 +95,7 @@ class MainWindow(QMainWindow):
         self._setup_tray()
         self._init_services()
         self.refresh_all_data()
-        self._center_on_screen()
+        fit_window_to_screen(self, preferred_w=740, preferred_h=380, min_w=660, min_h=335, max_ratio=0.95, center=True)
 
     def _setup_ui(self):
         self.setStyleSheet("""
@@ -151,17 +156,17 @@ class MainWindow(QMainWindow):
             }
         """)
 
-        central = QWidget()
+        central = ScaledBgFrame()
         central.setObjectName("CentralWidget")
         self.central_widget_ref = central
         self.setCentralWidget(central)
 
         main_layout = QHBoxLayout(central)
-        main_layout.setContentsMargins(12, 10, 12, 10)
-        main_layout.setSpacing(12)
+        main_layout.setContentsMargins(10, 8, 10, 8)
+        main_layout.setSpacing(10)
 
         # =========================================================================
-        # 1. PANEL KIRI: KONTROL UTAMA (~460px)
+        # 1. PANEL KIRI: KONTROL UTAMA (Responsif ~60% lebar)
         # =========================================================================
         left_panel = QFrame()
         left_panel.setObjectName("LeftPanel")
@@ -174,52 +179,64 @@ class MainWindow(QMainWindow):
             }
         """)
         left_layout = QVBoxLayout(left_panel)
-        left_layout.setContentsMargins(14, 10, 14, 10)
-        left_layout.setSpacing(8)
+        left_layout.setContentsMargins(12, 8, 12, 8)
+        left_layout.setSpacing(6)
 
         # A. Header Kiri: Nama App (Terpusat Horizontal Sejajar Jam Digital) & Profil Aktif
         header_layout = QGridLayout()
         header_layout.setContentsMargins(0, 0, 0, 0)
-        header_layout.setSpacing(0)
+        header_layout.setSpacing(6)
+
+        self._header_left_spacer = QWidget()
+        self._header_left_spacer.setStyleSheet("background: transparent; border: none;")
+        self._header_left_spacer.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
 
         self.app_title = QLabel("KRONABEL")
         self.app_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.app_title.setStyleSheet("font-size: 15px; font-weight: 900; color: #0b3b2d; border: none; letter-spacing: 0.6px; background: transparent;")
 
         self.profile_badge = QLabel("Profil: Reguler")
-        self.profile_badge.setFixedHeight(26)
+        self.profile_badge.setMinimumHeight(24)
+        self.profile_badge.setMaximumHeight(28)
+        self.profile_badge.setMaximumWidth(160)
         self.profile_badge.setStyleSheet("""
             background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #fef3c7, stop:1 #fde68a);
             color: #78350f;
             font-size: 11px;
             font-weight: 800;
-            padding: 2px 12px;
-            border-radius: 13px;
+            padding: 2px 10px;
+            border-radius: 12px;
             border: 1.5px solid #ca8a04;
         """)
 
-        # Tempatkan tulisan KRONABEL di tengah horizontal sempurna (kolom 0 span 3),
-        # sehingga berada persis satu garis horizontal dengan pusat jam digital di bawahnya.
-        # Profil badge disematkan di pojok kanan (kolom 2) tanpa menggeser pusat judul.
-        header_layout.addWidget(self.app_title, 0, 0, 1, 3, Qt.AlignmentFlag.AlignCenter)
-        header_layout.addWidget(self.profile_badge, 0, 2, 1, 1, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        # Grid simetris 3 kolom agar tulisan KRONABEL persis di sumbu tengah horizontal panel kiri
+        # (sejajar vertikal dengan pusat jam digital) dan tidak pernah bertabrakan dengan badge profil.
+        header_layout.addWidget(self._header_left_spacer, 0, 0, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        header_layout.addWidget(self.app_title, 0, 1, Qt.AlignmentFlag.AlignCenter)
+        header_layout.addWidget(self.profile_badge, 0, 2, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        header_layout.setColumnStretch(0, 1)
+        header_layout.setColumnStretch(1, 0)
+        header_layout.setColumnStretch(2, 1)
 
         left_layout.addLayout(header_layout)
 
         # B. Jam Digital Besar & Tanggal (Latar Lanskap Gunung & Pendopo Sumedang Emas / Custom)
-        clock_box = QFrame()
+        clock_box = ScaledBgFrame()
         clock_box.setObjectName("ClockBox")
-        clock_box.setFixedHeight(126)
+        clock_box.setMinimumHeight(94)
+        clock_box.setMaximumHeight(138)
+        clock_box.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.clock_box = clock_box
         clock_layout = QVBoxLayout(clock_box)
-        clock_layout.setContentsMargins(8, 6, 8, 6)
-        clock_layout.setSpacing(1)
+        clock_layout.setContentsMargins(10, 6, 10, 6)
+        clock_layout.setSpacing(2)
+        clock_layout.addStretch(1)
 
         self.clock_label = QLabel("00:00:00")
         self.clock_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.clock_label.setStyleSheet("""
-            font-family: 'Georgia', 'Cinzel', 'Palatino Linotype', 'Times New Roman', serif;
-            font-size: 38px;
+            font-family: 'Georgia', 'Palatino Linotype', 'Times New Roman', serif;
+            font-size: 36px;
             font-weight: bold;
             color: #fff7d6;
             border: none;
@@ -237,16 +254,19 @@ class MainWindow(QMainWindow):
             background: transparent;
         """)
         clock_layout.addWidget(self.date_label)
+        clock_layout.addStretch(1)
 
-        left_layout.addWidget(clock_box)
+        left_layout.addWidget(clock_box, stretch=2)
 
         # C. Baris Tombol ON/OFF, Status, Stop & Setting
         control_bar = QHBoxLayout()
-        control_bar.setSpacing(8)
+        control_bar.setSpacing(6)
 
         # Tombol ON
         self.btn_on = QPushButton("ON")
-        self.btn_on.setFixedHeight(34)
+        self.btn_on.setMinimumHeight(30)
+        self.btn_on.setMaximumHeight(36)
+        self.btn_on.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         self.btn_on.setStyleSheet("""
             QPushButton {
                 background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #059669, stop:1 #047857);
@@ -255,7 +275,7 @@ class MainWindow(QMainWindow):
                 font-weight: 800;
                 border: 1.5px solid #065f46;
                 border-radius: 8px;
-                padding: 0 16px;
+                padding: 4px 12px;
             }
             QPushButton:hover { background: #059669; }
             QPushButton:disabled { background-color: #a7f3d0; color: #065f46; border: none; }
@@ -265,7 +285,9 @@ class MainWindow(QMainWindow):
 
         # Tombol OFF
         self.btn_off = QPushButton("OFF")
-        self.btn_off.setFixedHeight(34)
+        self.btn_off.setMinimumHeight(30)
+        self.btn_off.setMaximumHeight(36)
+        self.btn_off.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         self.btn_off.setStyleSheet("""
             QPushButton {
                 background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #dc2626, stop:1 #991b1b);
@@ -274,7 +296,7 @@ class MainWindow(QMainWindow):
                 font-weight: 800;
                 border: 1.5px solid #7f1d1d;
                 border-radius: 8px;
-                padding: 0 16px;
+                padding: 4px 12px;
             }
             QPushButton:hover { background: #b91c1c; }
             QPushButton:disabled { background-color: #fecaca; color: #991b1b; border: none; }
@@ -285,15 +307,17 @@ class MainWindow(QMainWindow):
         # Status Scheduler
         self.status_label = QLabel("AKTIF")
         self.status_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.status_label.setFixedHeight(34)
+        self.status_label.setMinimumHeight(30)
+        self.status_label.setMaximumHeight(36)
+        self.status_label.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         self.status_label.setStyleSheet("""
             background: #dcfce7;
             color: #15803d;
             font-weight: 800;
-            font-size: 12px;
+            font-size: 11.5px;
             border: 1.5px solid #86efac;
             border-radius: 8px;
-            padding: 0 14px;
+            padding: 4px 11px;
         """)
         control_bar.addWidget(self.status_label)
 
@@ -301,7 +325,9 @@ class MainWindow(QMainWindow):
 
         # Tombol Stop Audio (Satu baris berdampingan dengan Setting)
         self.btn_stop_audio = QPushButton("Stop")
-        self.btn_stop_audio.setFixedHeight(34)
+        self.btn_stop_audio.setMinimumHeight(30)
+        self.btn_stop_audio.setMaximumHeight(36)
+        self.btn_stop_audio.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         self.btn_stop_audio.setStyleSheet("""
             QPushButton {
                 background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #b45309, stop:1 #78350f);
@@ -310,7 +336,7 @@ class MainWindow(QMainWindow):
                 font-weight: 800;
                 border: 1.5px solid #78350f;
                 border-radius: 8px;
-                padding: 0 16px;
+                padding: 4px 12px;
             }
             QPushButton:hover { background: #92400e; }
         """)
@@ -319,7 +345,9 @@ class MainWindow(QMainWindow):
 
         # Tombol Setting (Nuansa Keraton Hijau Tua & Emas)
         self.btn_setting = QPushButton("Setting")
-        self.btn_setting.setFixedHeight(34)
+        self.btn_setting.setMinimumHeight(30)
+        self.btn_setting.setMaximumHeight(36)
+        self.btn_setting.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         self.btn_setting.setStyleSheet("""
             QPushButton {
                 background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #0f3b2e, stop:1 #062b1e);
@@ -328,7 +356,7 @@ class MainWindow(QMainWindow):
                 font-weight: 800;
                 border: 1.5px solid #064e3b;
                 border-radius: 8px;
-                padding: 0 16px;
+                padding: 4px 12px;
             }
             QPushButton:hover { background: #064e3b; }
         """)
@@ -339,14 +367,17 @@ class MainWindow(QMainWindow):
 
         # D. Bagian Tombol Manual Kode Lagu
         self.lbl_manual = QLabel("Bel Manual")
-        self.lbl_manual.setStyleSheet("font-size: 11px; font-weight: 800; color: #78350f; border: none; padding-top: 2px;")
+        self.lbl_manual.setStyleSheet("font-size: 11px; font-weight: 800; color: #78350f; border: none; padding-top: 1px;")
         left_layout.addWidget(self.lbl_manual)
 
-        # Scroll Area Tombol Kode Lagu (Grid 3 Baris Penuh Kompak)
+        # Scroll Area Tombol Kode Lagu (Grid 3 Baris Penuh Kompak & Responsif)
         self.manual_scroll = QScrollArea()
         self.manual_scroll.setObjectName("ManualScroll")
         self.manual_scroll.setWidgetResizable(True)
-        self.manual_scroll.setFixedHeight(114)
+        self.manual_scroll.setMinimumHeight(98)
+        self.manual_scroll.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self.manual_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self.manual_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         self.manual_scroll.setStyleSheet("""
             QScrollArea#ManualScroll {
                 border: 1.5px solid #e5d8b8;
@@ -362,17 +393,26 @@ class MainWindow(QMainWindow):
                 background: #d97706;
                 border-radius: 2px;
             }
+            QScrollBar:vertical {
+                width: 4px;
+                background: #f1f5f9;
+                border-radius: 2px;
+            }
+            QScrollBar::handle:vertical {
+                background: #d97706;
+                border-radius: 2px;
+            }
         """)
 
         self.manual_container = QWidget()
         self.manual_container.setStyleSheet("background-color: transparent;")
         self.manual_layout = QGridLayout(self.manual_container)
-        self.manual_layout.setContentsMargins(6, 6, 6, 6)
+        self.manual_layout.setContentsMargins(5, 5, 5, 5)
         self.manual_layout.setSpacing(4)
         self.manual_layout.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
         self.manual_scroll.setWidget(self.manual_container)
 
-        left_layout.addWidget(self.manual_scroll)
+        left_layout.addWidget(self.manual_scroll, stretch=2)
 
         main_layout.addWidget(left_panel, stretch=6)
 
@@ -435,7 +475,11 @@ class MainWindow(QMainWindow):
         r_hdr = self.schedule_table.horizontalHeader()
         r_hdr.setSectionResizeMode(0, QHeaderView.ResizeMode.Fixed)
         r_hdr.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
-        self.schedule_table.setColumnWidth(0, 60)
+        self.schedule_table.setColumnWidth(0, 54)
+        self.schedule_table.setTextElideMode(Qt.TextElideMode.ElideRight)
+        self.schedule_table.setWordWrap(False)
+        self.schedule_table.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self.schedule_table.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
 
         right_layout.addWidget(self.schedule_table)
 
@@ -473,8 +517,8 @@ class MainWindow(QMainWindow):
         self.apply_backgrounds()
 
     def apply_backgrounds(self):
-        """Menerapkan latar belakang kustom atau bawaan untuk Kotak Jam dan Panel Utama."""
-        # A. Kotak Jam Digital (ClockBox: ~440x126 px)
+        """Menerapkan latar belakang kustom atau bawaan secara skalabel untuk Kotak Jam dan Panel Utama."""
+        # A. Kotak Jam Digital (ClockBox: menggunakan rendering terskala agar ornamen kiri/kanan tidak terpotong)
         custom_clock_bg = self.settings_repo.get("clock_background_path", "")
         if custom_clock_bg and Path(custom_clock_bg).exists():
             clock_img_url = Path(custom_clock_bg).as_posix()
@@ -483,15 +527,20 @@ class MainWindow(QMainWindow):
             clock_img_url = default_clock_bg.as_posix() if default_clock_bg.exists() else ""
 
         if hasattr(self, "clock_box") and self.clock_box:
+            if hasattr(self.clock_box, "set_scaled_background"):
+                self.clock_box.set_scaled_background(
+                    clock_img_url,
+                    border_radius=10.0,
+                    mode="stretch",
+                    fallback_color="#052c20",
+                )
             if clock_img_url:
                 self.clock_box.setStyleSheet(f"""
                     QFrame#ClockBox {{
                         border: 1.5px solid #c59f42;
                         border-radius: 10px;
-                        background-image: url("{clock_img_url}");
-                        background-repeat: no-repeat;
-                        background-position: center center;
-                        background-color: #052c20;
+                        background-color: transparent;
+                        /* clock-bg: {clock_img_url} */
                     }}
                 """)
             else:
@@ -503,26 +552,38 @@ class MainWindow(QMainWindow):
                     }
                 """)
 
-        # B. Seluruh Panel Utama (CentralWidget: ~740x380 px)
+        # B. Seluruh Panel Utama (CentralWidget: skalabel cover mengikuti DPI & ukuran panel)
         custom_main_bg = self.settings_repo.get("main_background_path", "")
         if custom_main_bg and Path(custom_main_bg).exists():
             main_img_url = Path(custom_main_bg).as_posix()
             if hasattr(self, "central_widget_ref") and self.central_widget_ref:
+                if hasattr(self.central_widget_ref, "set_scaled_background"):
+                    self.central_widget_ref.set_scaled_background(
+                        main_img_url,
+                        border_radius=16.0,
+                        mode="cover",
+                        fallback_color="#032b1e",
+                    )
                 self.central_widget_ref.setStyleSheet(f"""
-                    QWidget#CentralWidget {{
-                        background-color: #032b1e;
-                        background-image: url("{main_img_url}");
-                        background-repeat: no-repeat;
-                        background-position: center center;
+                    QFrame#CentralWidget {{
+                        background-color: transparent;
                         border: 2px solid #c59f42;
                         border-radius: 16px;
+                        /* main-bg: {main_img_url} */
                     }}
                 """)
         else:
             if hasattr(self, "central_widget_ref") and self.central_widget_ref:
+                if hasattr(self.central_widget_ref, "set_scaled_background"):
+                    self.central_widget_ref.set_scaled_background(
+                        "",
+                        border_radius=16.0,
+                        mode="cover",
+                        fallback_color="#032b1e",
+                    )
                 self.central_widget_ref.setStyleSheet("""
-                    QWidget#CentralWidget {
-                        background-color: #032b1e;
+                    QFrame#CentralWidget {
+                        background-color: transparent;
                         border: 2px solid #c59f42;
                         border-radius: 16px;
                     }
@@ -681,10 +742,11 @@ class MainWindow(QMainWindow):
 
     def refresh_all_data(self):
         """Memuat ulang data profil, tombol manual, dan daftar jadwal hari ini."""
-        # 1. Update Profil Aktif
-        active_prof = self.profile_repo.get_active()
-        prof_name = active_prof.name if active_prof else "Reguler"
-        self.profile_badge.setText(f"Profil: {prof_name}")
+        if hasattr(self, "scheduler") and self.scheduler:
+            self.scheduler.invalidate_cache()
+
+        # 1. Update Profil Aktif secara responsif agar tidak bertabrakan dengan KRONABEL
+        self.update_active_profile_label()
 
         # 2. Update Tombol Manual Kode Lagu
         self._populate_manual_buttons()
@@ -692,8 +754,13 @@ class MainWindow(QMainWindow):
         # 3. Update Jadwal Hari Ini
         self._load_today_schedules()
 
-        # 4. Update Background Tampilan
+        # 4. Update Background Tampilan & Metrik Responsif
         self.apply_backgrounds()
+        self._update_responsive_metrics()
+
+        # 5. Segarkan hitung mundur jadwal berikutnya
+        if hasattr(self, "scheduler") and self.scheduler and self.scheduler.is_active:
+            self.scheduler._update_next_bell()
 
     def _populate_manual_buttons(self):
         """Membuat tombol manual dinamis dari daftar berkas audio yang memiliki kode."""
@@ -741,11 +808,13 @@ class MainWindow(QMainWindow):
             self.manual_layout.addWidget(btn, row, col)
 
     def _create_manual_button(self, audio: AudioFile, is_test: bool = False) -> QPushButton:
-        """Membuat satu tombol manual berkode dengan styling sesuai kategori."""
+        """Membuat satu tombol manual berkode dengan styling responsif sesuai kategori."""
         code_text = audio.code if audio.code else f"BEL {audio.id}"
         btn = QPushButton(code_text)
-        btn.setFixedHeight(29)
-        btn.setMinimumWidth(50)
+        btn.setMinimumHeight(25)
+        btn.setMaximumHeight(34)
+        btn.setMinimumWidth(42)
+        btn.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
         btn.setToolTip(f"{code_text}: {audio.name}")
 
         if is_test:
@@ -757,7 +826,7 @@ class MainWindow(QMainWindow):
                     border-radius: 5px;
                     font-size: 11px;
                     font-weight: 800;
-                    padding: 0 8px;
+                    padding: 2px 6px;
                 }
                 QPushButton:hover {
                     background: #bae6fd;
@@ -778,7 +847,7 @@ class MainWindow(QMainWindow):
                     border-radius: 5px;
                     font-size: 11px;
                     font-weight: 800;
-                    padding: 0 8px;
+                    padding: 2px 6px;
                 }
                 QPushButton:hover {
                     background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #fef3c7, stop:1 #fde68a);
@@ -797,14 +866,31 @@ class MainWindow(QMainWindow):
     def _play_manual_bell(self, audio: AudioFile):
         """Membunyikan bel manual berdasarkan tombol kode yang ditekan via pengelola terpusat."""
         code_label = audio.code if audio.code else f"BEL {audio.id}"
+        if self.settings_repo.get("confirm_manual_bell", "false").lower() == "true":
+            reply = QMessageBox.question(
+                self,
+                "Konfirmasi Bel Manual",
+                f"Apakah Anda yakin ingin membunyikan bel manual [{code_label}] ({audio.name})?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if reply != QMessageBox.StandardButton.Yes:
+                return
+
         event_name = f"Manual [{code_label}] {audio.name}"
-        self.scheduler.trigger_manual_bell(
+        triggered = self.scheduler.trigger_manual_bell(
             audio_id=audio.id,
             event_name=event_name,
             audio_path=audio.stored_path,
         )
+        if not triggered and self.scheduler.get_busy_policy() == "reject":
+            if hasattr(self, "missed_notif_banner") and self.missed_notif_banner:
+                self.missed_notif_banner.setText("⚠️ Pemutaran manual ditolak (kebijakan anti tumpang tindih aktif).")
+                self.missed_notif_banner.setVisible(True)
+                QTimer.singleShot(5000, lambda: self.missed_notif_banner.setVisible(False))
 
     def _on_stop_audio(self):
+        self.scheduler.clear_queue()
         self.audio_player.stop(reason="Dihentikan melalui tombol Stop")
         self._sync_audio_ui_state()
 
@@ -840,10 +926,12 @@ class MainWindow(QMainWindow):
     def _load_today_schedules(self):
         """Memuat jadwal untuk hari saat ini di sisi kanan."""
         day_str = self.clock.day_name()
+        self._last_ui_day = day_str
         self.right_title.setText(f"Jadwal Hari {day_str}")
 
         active_prof = self.profile_repo.get_active()
         if not active_prof:
+            self.current_day_schedules = []
             self.schedule_table.setRowCount(0)
             self.next_bell_label.setText("Tidak ada profil aktif")
             return
@@ -878,6 +966,11 @@ class MainWindow(QMainWindow):
         month_text = month_names[now.month - 1]
         self.date_label.setText(f"{day_text}, {now.day:02d} {month_text} {now.year}")
 
+        # Segarkan tabel jadwal otomatis saat berganti hari melewati tengah malam (F-11)
+        if getattr(self, "_last_ui_day", None) is not None and day_text != self._last_ui_day:
+            self._load_today_schedules()
+            self._clear_schedule_highlights()
+
     def _on_next_bell_updated(self, event_name, bell_time, seconds_remaining):
         if event_name and bell_time and seconds_remaining is not None:
             if seconds_remaining >= 3600:
@@ -890,13 +983,30 @@ class MainWindow(QMainWindow):
                 s = seconds_remaining % 60
                 time_fmt = f"{m:02d}:{s:02d}"
 
+            next_sched = getattr(self.scheduler, "last_next_schedule", None)
+            current_day = self.clock.day_name()
             code = "-"
-            for sc in self.current_day_schedules:
-                if sc.bell_time[:5] == bell_time[:5]:
-                    code = sc.audio_code if sc.audio_code else "-"
-                    break
-            self.next_bell_label.setText(f"Berikutnya: {bell_time[:5]} [{code}] ({time_fmt})")
-            self._highlight_schedule_row(bell_time[:5])
+            is_today_bell = False
+
+            if next_sched and next_sched.bell_time[:5] == bell_time[:5]:
+                code = next_sched.audio_code if next_sched.audio_code else "-"
+                is_today_bell = (next_sched.day_of_week == current_day)
+            else:
+                for sc in self.current_day_schedules:
+                    if sc.is_enabled and sc.bell_time[:5] == bell_time[:5]:
+                        code = sc.audio_code if sc.audio_code else "-"
+                        is_today_bell = True
+                        break
+
+            day_prefix = ""
+            if next_sched and not is_today_bell and next_sched.day_of_week:
+                day_prefix = f" ({next_sched.day_of_week})"
+
+            self.next_bell_label.setText(f"Berikutnya{day_prefix}: {bell_time[:5]} [{code}] ({time_fmt})")
+            if is_today_bell:
+                self._highlight_schedule_row(bell_time[:5])
+            else:
+                self._clear_schedule_highlights()
         else:
             self.next_bell_label.setText("Semua jadwal hari ini selesai")
             self._clear_schedule_highlights()
@@ -985,10 +1095,10 @@ class MainWindow(QMainWindow):
                 background: #dcfce7;
                 color: #15803d;
                 font-weight: 800;
-                font-size: 12px;
+                font-size: 11.5px;
                 border: 1.5px solid #86efac;
                 border-radius: 8px;
-                padding: 0 14px;
+                padding: 4px 11px;
             """)
         else:
             self.btn_on.setEnabled(True)
@@ -998,10 +1108,10 @@ class MainWindow(QMainWindow):
                 background: #fee2e2;
                 color: #dc2626;
                 font-weight: 800;
-                font-size: 12px;
+                font-size: 11.5px;
                 border: 1.5px solid #fca5a5;
                 border-radius: 8px;
-                padding: 0 14px;
+                padding: 4px 11px;
             """)
 
     def _on_click_setting(self):
@@ -1057,7 +1167,7 @@ class MainWindow(QMainWindow):
             self.move(geo.topLeft())
 
     def contextMenuEvent(self, event):
-        """Menampilkan menu klik kanan pada layar utama dengan opsi Keluar."""
+        """Menampilkan menu klik kanan terpadu pada panel utama tanpa menyembunyikan jendela dari taskbar secara keliru."""
         menu = QMenu(self)
         menu.setStyleSheet("""
             QMenu {
@@ -1085,13 +1195,17 @@ class MainWindow(QMainWindow):
             }
         """)
 
+        action_setting = QAction("Buka Pengaturan", self)
+        action_setting.triggered.connect(self._on_click_setting)
+        menu.addAction(action_setting)
+
         action_hide = QAction("Sembunyikan ke Tray", self)
         action_hide.triggered.connect(self.hide)
         menu.addAction(action_hide)
 
         menu.addSeparator()
 
-        action_quit = QAction("Keluar", self)
+        action_quit = QAction("Tutup Aplikasi", self)
         action_quit.triggered.connect(self._quit_application)
         menu.addAction(action_quit)
 
@@ -1222,13 +1336,37 @@ class MainWindow(QMainWindow):
         self.close()
         QApplication.quit()
 
+    def _update_responsive_metrics(self):
+        """Menyesuaikan keseimbangan header KRONABEL dan ukuran font jam digital terhadap ukuran panel."""
+        if hasattr(self, "profile_badge") and hasattr(self, "_header_left_spacer"):
+            badge_w = min(155, max(72, self.profile_badge.sizeHint().width()))
+            self._header_left_spacer.setMinimumWidth(badge_w)
+            self._header_left_spacer.setMaximumWidth(badge_w)
+
+        if hasattr(self, "clock_box") and hasattr(self, "clock_label"):
+            box_h = max(88, self.clock_box.height())
+            box_w = max(240, self.clock_box.width())
+            font_px = max(26, min(44, int(min(box_h * 0.34, box_w * 0.095))))
+            self.clock_label.setStyleSheet(f"""
+                font-family: 'Georgia', 'Palatino Linotype', 'Times New Roman', serif;
+                font-size: {font_px}px;
+                font-weight: bold;
+                color: #fff7d6;
+                border: none;
+                background: transparent;
+            """)
+
     def showEvent(self, event):
         super().showEvent(event)
-        self._center_on_screen()
+        if not getattr(self, "_has_centered", False):
+            self._center_on_screen()
+            self._has_centered = True
+        self._update_responsive_metrics()
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        self._center_on_screen()
+        self._update_responsive_metrics()
+        clamp_window_to_screen(self)
 
     def closeEvent(self, event):
         logger.info("Menutup Panel Utama: menghentikan scheduler dan mematikan timer clock...")
@@ -1250,7 +1388,8 @@ class MainWindow(QMainWindow):
     def update_active_profile_label(self):
         active_prof = self.profile_repo.get_active()
         prof_name = active_prof.name if active_prof else "Reguler"
-        self.profile_badge.setText(f"Profil: {prof_name}")
+        elide_label_text(self.profile_badge, f"Profil: {prof_name}", 145)
+        self._update_responsive_metrics()
 
     @property
     def header_title(self):
@@ -1353,43 +1492,3 @@ class MainWindow(QMainWindow):
     def mouseReleaseEvent(self, event):
         self._drag_pos = None
         super().mouseReleaseEvent(event)
-
-    def contextMenuEvent(self, event):
-        menu = QMenu(self)
-        menu.setStyleSheet("""
-            QMenu {
-                background-color: #ffffff;
-                color: #0f172a;
-                border: 1px solid #cbd5e1;
-                border-radius: 6px;
-                padding: 4px;
-                font-family: 'Segoe UI', Arial, sans-serif;
-                font-size: 12px;
-            }
-            QMenu::item {
-                padding: 6px 20px;
-                border-radius: 4px;
-            }
-            QMenu::item:selected {
-                background-color: #f1f5f9;
-                color: #065f46;
-                font-weight: 600;
-            }
-            QMenu::separator {
-                height: 1px;
-                background-color: #e2e8f0;
-                margin: 4px 8px;
-            }
-        """)
-        act_setting = menu.addAction("Buka Pengaturan")
-        act_min = menu.addAction("Minimize")
-        menu.addSeparator()
-        act_close = menu.addAction("Tutup Aplikasi")
-
-        action = menu.exec(event.globalPos())
-        if action == act_setting:
-            self._on_click_setting()
-        elif action == act_min:
-            self.showMinimized()
-        elif action == act_close:
-            self._quit_application()

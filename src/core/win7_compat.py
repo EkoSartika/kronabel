@@ -50,16 +50,35 @@ def is_dwm_composition_enabled() -> bool:
 
 def configure_windows_7_environment() -> None:
     """
-    Mengatur variabel lingkungan Qt sebelum QApplication dibuat agar kompatibel
-    dengan Windows 7 SP1, kartu grafis lama (DirectX 9/10 / Tanpa WDDM 2.0), dan DPI klasik.
+    Mengatur variabel lingkungan Qt & kesadaran DPI Windows sebelum QApplication dibuat
+    agar kompatibel penuh dengan Windows 7 SP1, Windows 10, dan Windows 11 pada berbagai scaling (100%-175%).
     """
     if sys.platform != "win32":
         return
 
-    # Gunakan High-DPI scaling yang aman untuk berbagai versi Windows
-    os.environ.setdefault("QT_AUTO_SCREEN_SCALE_FACTOR", "1")
+    # Pastikan Qt 6 menjaga scaling presisi tanpa distorsi antar monitor
+    try:
+        from PySide6.QtCore import Qt
+        from PySide6.QtGui import QGuiApplication
+        QGuiApplication.setHighDpiScaleFactorRoundingPolicy(
+            Qt.HighDpiScaleFactorRoundingPolicy.PassThrough
+        )
+    except Exception:
+        pass
 
-    if is_windows_7_or_8():
+    # Aktifkan Per-Monitor DPI Awareness v2 secara native di Windows 10/11 (saat dijalankan via Python maupun EXE)
+    if not is_windows_7_or_8():
+        try:
+            # DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = -4
+            ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
+        except Exception:
+            try:
+                ctypes.windll.shcore.SetProcessDpiAwareness(2)
+            except Exception:
+                pass
+    else:
+        # Gunakan fallback scaling untuk Qt pada Windows 7/8
+        os.environ.setdefault("QT_AUTO_SCREEN_SCALE_FACTOR", "1")
         # Pada Windows 7/8, gunakan software OpenGL / GDI fallback jika driver GPU tidak mendukung Direct3D 11 penuh
         os.environ.setdefault("QT_OPENGL", "software")
         os.environ.setdefault("QT_ANGLE_PLATFORM", "d3d9")
