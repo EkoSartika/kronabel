@@ -18,6 +18,60 @@ from src.core.config import get_assets_dir, get_audio_storage_dir, get_db_path
 
 logger = logging.getLogger(__name__)
 
+# Manifest pemetaan bawaan deterministik (sumber kebenaran tunggal untuk instalasi baru).
+# Urutan kode tidak pernah bergantung pada os.listdir(), glob(), atau urutan filesystem.
+DEFAULT_BEL_TEMPLATES: tuple[tuple[str, str, str], ...] = (
+    ("BEL A", "Jam Pelajaran 1", "Jam Pelajaran 1.mp3"),
+    ("BEL B", "Jam Pelajaran 2", "Jam Pelajaran 2.mp3"),
+    ("BEL C", "Jam Pelajaran 3", "Jam Pelajaran 3.mp3"),
+    ("BEL D", "Jam Pelajaran 4", "Jam Pelajaran 4.mp3"),
+    ("BEL E", "Jam Pelajaran 5", "Jam Pelajaran 5.mp3"),
+    ("BEL F", "Jam Pelajaran 6", "Jam Pelajaran 6.mp3"),
+    ("BEL G", "Jam Pelajaran 7", "Jam Pelajaran 7.mp3"),
+    ("BEL H", "Jam Pelajaran 8", "Jam Pelajaran 8.mp3"),
+    ("BEL I", "Jam Pelajaran 9", "Jam Pelajaran 9.mp3"),
+    ("BEL J", "Istirahat", "Istirahat.mp3"),
+    ("BEL K", "Upacara Bendera", "Upacara Senin.mp3"),
+    ("BEL L", "Sholat Dhuha", "Sholat Dhuha.mp3"),
+    ("BEL M", "Sholat Dzuhur", "Sholat Dzuhur.mp3"),
+    ("BEL N", "Baca Tulis Qur'an", ""),
+)
+
+DEFAULT_TES_TEMPLATES: tuple[tuple[str, str, str], ...] = (
+    ("TES 1", "Akhir Pelajaran", "Akhir Pelajaran.mp3"),
+    ("TES 2", "Akhir Pekan", "Akhir Pekan.mp3"),
+    ("Tes 3", "Tes Audio 3", ""),
+    ("Tes 4", "Tes Audio 4", ""),
+    ("Tes 5", "Tes Audio 5", ""),
+)
+
+DEFAULT_AUDIO_TEMPLATES: tuple[tuple[str, str, str], ...] = (
+    DEFAULT_BEL_TEMPLATES + DEFAULT_TES_TEMPLATES
+)
+
+# Pola seed lama (bug v1.2.2-v1.2.5) untuk deteksi aman database bawaan yang belum pernah disentuh.
+LEGACY_BUGGY_AUDIO_TEMPLATES: tuple[tuple[str, str, str], ...] = (
+    ("BEL A", "Upacara Senin", "Upacara Senin.mp3"),
+    ("BEL B", "Jam Pelajaran 1", "Jam Pelajaran 1.mp3"),
+    ("BEL C", "Jam Pelajaran 2", "Jam Pelajaran 2.mp3"),
+    ("BEL D", "Jam Pelajaran 3", "Jam Pelajaran 3.mp3"),
+    ("BEL E", "Jam Pelajaran 4", "Jam Pelajaran 4.mp3"),
+    ("BEL F", "Jam Pelajaran 5", "Jam Pelajaran 5.mp3"),
+    ("BEL G", "Jam Pelajaran 6", "Jam Pelajaran 6.mp3"),
+    ("BEL H", "Jam Pelajaran 7", "Jam Pelajaran 7.mp3"),
+    ("BEL I", "Jam Pelajaran 8", "Jam Pelajaran 8.mp3"),
+    ("BEL J", "Jam Pelajaran 9", "Jam Pelajaran 9.mp3"),
+    ("BEL K", "Istirahat", "Istirahat.mp3"),
+    ("BEL L", "Sholat Dhuha", "Sholat Dhuha.mp3"),
+    ("BEL M", "Sholat Dzuhur", "Sholat Dzuhur.mp3"),
+    ("BEL N", "Akhir Pelajaran", "Akhir Pelajaran.mp3"),
+    ("TES 1", "Akhir Pekan", "Akhir Pekan.mp3"),
+    ("TES 2", "Tes Audio 2", "chime_default.wav"),
+    ("TES 3", "Tes Audio 3", "chime_default.wav"),
+    ("TES 4", "Tes Audio 4", "chime_default.wav"),
+    ("TES 5", "Tes Audio 5", "chime_default.wav"),
+)
+
 SCHEMA_SQL = """
 -- Aktifkan Foreign Keys
 PRAGMA foreign_keys = ON;
@@ -244,12 +298,111 @@ class DatabaseManager:
                 wf.writeframes(frames)
         return chime_file
 
+    def _resolve_template_audio_file(
+        self,
+        mp3_filename: str,
+        bundled_sounds_dir: Path,
+        storage_dir: Path,
+        chime_path: Path,
+    ) -> Path:
+        """Menentukan berkas audio template berdasarkan nama file eksplisit tanpa enumerasi direktori."""
+        if not mp3_filename:
+            return chime_path
+        src_mp3 = bundled_sounds_dir / mp3_filename
+        dst_mp3 = storage_dir / mp3_filename
+        if src_mp3.exists() and not dst_mp3.exists():
+            try:
+                shutil.copy2(src_mp3, dst_mp3)
+            except Exception as e:
+                logger.warning("Gagal menyalin MP3 bawaan %s: %s", mp3_filename, e)
+        if dst_mp3.exists():
+            return dst_mp3
+        return chime_path
+
+    def _is_untouched_legacy_seed_db(
+        self,
+        conn: sqlite3.Connection,
+        existing_rows: list[sqlite3.Row],
+    ) -> bool:
+        """
+        Memastikan secara ketat bahwa database berasal murni dari seed bawaan lama
+        yang belum pernah memiliki jadwal, riwayat bel, lagu kustom, atau perubahan nama/kode.
+        """
+        if len(existing_rows) != len(LEGACY_BUGGY_AUDIO_TEMPLATES):
+            return False
+
+        cursor = conn.cursor()
+        schedules_count = int(cursor.execute("SELECT COUNT(*) FROM schedules").fetchone()[0])
+        logs_count = int(cursor.execute("SELECT COUNT(*) FROM bell_logs").fetchone()[0])
+        if schedules_count > 0 or logs_count > 0:
+            return False
+
+        legacy_by_code = {
+            code.upper(): (name, fname)
+            for code, name, fname in LEGACY_BUGGY_AUDIO_TEMPLATES
+        }
+        seen_codes: set[str] = set()
+        for row in existing_rows:
+            code_u = str(row["code"] or "").strip().upper()
+            if code_u not in legacy_by_code or code_u in seen_codes:
+                return False
+            seen_codes.add(code_u)
+            expected_name, expected_fname = legacy_by_code[code_u]
+            if str(row["name"] or "").strip() != expected_name:
+                return False
+            actual_fname = Path(str(row["original_filename"] or row["stored_path"] or "")).name
+            if actual_fname not in (expected_fname, "chime_default.wav"):
+                return False
+
+        return len(seen_codes) == len(LEGACY_BUGGY_AUDIO_TEMPLATES)
+
+    def _heal_missing_audio_paths(
+        self,
+        conn: sqlite3.Connection,
+        existing_rows: list[sqlite3.Row],
+        bundled_sounds_dir: Path,
+        storage_dir: Path,
+        chime_path: Path,
+    ) -> None:
+        """Memperbaiki path berkas audio yang hilang di disk tanpa mengubah kode atau nama lagu pengguna."""
+        template_files_by_code = {
+            code.upper(): mp3_filename
+            for code, _name, mp3_filename in DEFAULT_AUDIO_TEMPLATES
+        }
+        cursor = conn.cursor()
+        for row in existing_rows:
+            raw_stored = str(row["stored_path"] or "")
+            old_stored = Path(raw_stored) if raw_stored else None
+            if old_stored and old_stored.exists():
+                continue
+
+            candidate_in_storage = storage_dir / old_stored.name if old_stored and old_stored.name else None
+            if candidate_in_storage and candidate_in_storage.exists():
+                resolved_file = candidate_in_storage
+            else:
+                orig_name = Path(str(row["original_filename"] or "")).name
+                if orig_name and (bundled_sounds_dir / orig_name).exists():
+                    resolved_file = self._resolve_template_audio_file(
+                        orig_name, bundled_sounds_dir, storage_dir, chime_path
+                    )
+                else:
+                    code_u = str(row["code"] or "").strip().upper()
+                    tpl_fname = template_files_by_code.get(code_u, "")
+                    resolved_file = self._resolve_template_audio_file(
+                        tpl_fname, bundled_sounds_dir, storage_dir, chime_path
+                    )
+
+            cursor.execute(
+                "UPDATE audio_files SET stored_path = ?, original_filename = ? WHERE id = ?",
+                (str(resolved_file), resolved_file.name, row["id"]),
+            )
+
     def _seed_default_audio_templates(self, conn: sqlite3.Connection) -> None:
         """
-        Menyiapkan template audio bawaan BEL A - BEL N serta Tes 1 - Tes 5.
-        Jika di folder assets/sounds tersedia file MP3 bawaan aplikasi, salin otomatis
-        ke folder penyimpanan pengguna (%APPDATA%/BelOtomatisSekolah/sounds) agar langsung
-        siap digunakan saat diinstal di komputer baru.
+        Menyiapkan template audio bawaan BEL A - BEL N serta TES 1 - Tes 5 secara deterministik.
+        - Instalasi baru (audio_files kosong): menyisipkan manifest kanonis tanpa bergantung pada os.listdir().
+        - Instalasi lama murni bawaan tanpa jadwal/riwayat/kustomisasi: dinormalisasi secara aman in-place.
+        - Instalasi dengan data pengguna/kustomisasi: seluruh kode, nama, jadwal, profil, dan riwayat dipertahankan utuh.
         """
         cursor = conn.cursor()
         chime_path = self._ensure_default_chime_file()
@@ -258,71 +411,51 @@ class DatabaseManager:
         bundled_sounds_dir = get_assets_dir() / "sounds"
         now = datetime.now().isoformat()
 
-        # Pemetaan kode template ke nama lagu dan kandidat file MP3 bawaan di assets/sounds
-        bel_templates = [
-            ("BEL A", "Upacara Senin", "Upacara Senin.mp3"),
-            ("BEL B", "Jam Pelajaran 1", "Jam Pelajaran 1.mp3"),
-            ("BEL C", "Jam Pelajaran 2", "Jam Pelajaran 2.mp3"),
-            ("BEL D", "Jam Pelajaran 3", "Jam Pelajaran 3.mp3"),
-            ("BEL E", "Jam Pelajaran 4", "Jam Pelajaran 4.mp3"),
-            ("BEL F", "Jam Pelajaran 5", "Jam Pelajaran 5.mp3"),
-            ("BEL G", "Jam Pelajaran 6", "Jam Pelajaran 6.mp3"),
-            ("BEL H", "Jam Pelajaran 7", "Jam Pelajaran 7.mp3"),
-            ("BEL I", "Jam Pelajaran 8", "Jam Pelajaran 8.mp3"),
-            ("BEL J", "Jam Pelajaran 9", "Jam Pelajaran 9.mp3"),
-            ("BEL K", "Istirahat", "Istirahat.mp3"),
-            ("BEL L", "Sholat Dhuha", "Sholat Dhuha.mp3"),
-            ("BEL M", "Sholat Dzuhur", "Sholat Dzuhur.mp3"),
-            ("BEL N", "Akhir Pelajaran", "Akhir Pelajaran.mp3"),
-        ]
+        existing_rows = cursor.execute(
+            "SELECT id, code, name, stored_path, original_filename FROM audio_files ORDER BY id ASC"
+        ).fetchall()
 
-        tes_templates = [
-            ("Tes 1", "Akhir Pekan", "Akhir Pekan.mp3"),
-            ("Tes 2", "Tes Audio 2", ""),
-            ("Tes 3", "Tes Audio 3", ""),
-            ("Tes 4", "Tes Audio 4", ""),
-            ("Tes 5", "Tes Audio 5", ""),
-        ]
-
-        for code, name, mp3_filename in (bel_templates + tes_templates):
-            target_file = chime_path
-            if mp3_filename and (bundled_sounds_dir / mp3_filename).exists():
-                src_mp3 = bundled_sounds_dir / mp3_filename
-                dst_mp3 = storage_dir / mp3_filename
-                if not dst_mp3.exists():
-                    try:
-                        shutil.copy2(src_mp3, dst_mp3)
-                    except Exception as e:
-                        logger.warning("Gagal menyalin MP3 bawaan %s: %s", mp3_filename, e)
-                if dst_mp3.exists():
-                    target_file = dst_mp3
-
-            existing = cursor.execute(
-                "SELECT id, stored_path FROM audio_files WHERE UPPER(code) = ?",
-                (code.upper(),),
-            ).fetchone()
-            if not existing:
+        if len(existing_rows) == 0:
+            for code, name, mp3_filename in DEFAULT_AUDIO_TEMPLATES:
+                target_file = self._resolve_template_audio_file(
+                    mp3_filename, bundled_sounds_dir, storage_dir, chime_path
+                )
                 cursor.execute(
                     """
                     INSERT INTO audio_files (code, name, stored_path, original_filename, duration_seconds, created_at)
                     VALUES (?, ?, ?, ?, ?, ?)
                     """,
-                    (code, name, str(target_file), Path(target_file).name, 1.2, now),
+                    (code, name, str(target_file), target_file.name, 1.2, now),
                 )
-            else:
-                # Jika path lama tidak ditemukan di komputer ini (misal hasil pindah DB), perbaiki otomatis
-                old_stored = Path(existing["stored_path"]) if existing["stored_path"] else None
-                if not old_stored or not old_stored.exists():
-                    candidate_in_storage = storage_dir / old_stored.name if old_stored else None
-                    resolved_file = (
-                        candidate_in_storage
-                        if (candidate_in_storage and candidate_in_storage.exists())
-                        else target_file
-                    )
-                    cursor.execute(
-                        "UPDATE audio_files SET stored_path = ?, original_filename = ? WHERE id = ?",
-                        (str(resolved_file), Path(resolved_file).name, existing["id"]),
-                    )
+            cursor.execute(
+                "INSERT OR REPLACE INTO app_settings (key, value) VALUES ('default_audio_seeded', '1')"
+            )
+            return
+
+        if self._is_untouched_legacy_seed_db(conn, existing_rows):
+            logger.info("Normalisasi aman template audio bawaan lama yang belum dikustomisasi.")
+            id_by_code = {str(row["code"] or "").strip().upper(): row["id"] for row in existing_rows}
+            for legacy_entry, (code, name, mp3_filename) in zip(LEGACY_BUGGY_AUDIO_TEMPLATES, DEFAULT_AUDIO_TEMPLATES):
+                legacy_code_u = legacy_entry[0].strip().upper()
+                row_id = id_by_code[legacy_code_u]
+                target_file = self._resolve_template_audio_file(
+                    mp3_filename, bundled_sounds_dir, storage_dir, chime_path
+                )
+                cursor.execute(
+                    """
+                    UPDATE audio_files
+                    SET code = ?, name = ?, stored_path = ?, original_filename = ?
+                    WHERE id = ?
+                    """,
+                    (code, name, str(target_file), target_file.name, row_id),
+                )
+            cursor.execute(
+                "INSERT OR REPLACE INTO app_settings (key, value) VALUES ('default_audio_seeded', '1')"
+            )
+            return
+
+        # Database sudah memiliki data/kustomisasi pengguna: pertahankan seluruh pemetaan & perbaiki path yang hilang saja.
+        self._heal_missing_audio_paths(conn, existing_rows, bundled_sounds_dir, storage_dir, chime_path)
 
     def _seed_default_profiles_if_empty(self, conn: sqlite3.Connection) -> None:
         """Inisialisasi profil dasar tanpa mengisi jadwal palsu."""

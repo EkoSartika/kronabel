@@ -398,6 +398,28 @@ class ScheduleRepository:
         )
 
 
+def audio_code_sort_key(audio: AudioFile) -> tuple:
+    """Kunci pengurutan deterministik agar BEL A..N, BEL 1..N, TES 1..N, dan kode kustom selalu konsisten."""
+    raw_code = (audio.code or "").strip().upper()
+    name_key = (audio.name or "").strip().lower()
+    row_id = audio.id if audio.id is not None else 0
+
+    if raw_code.startswith("BEL "):
+        suffix = raw_code[4:].strip()
+        if suffix.isalpha():
+            return (0, len(suffix), suffix, name_key, row_id)
+        if suffix.isdigit():
+            return (1, int(suffix), suffix, name_key, row_id)
+
+    if raw_code.startswith("TES "):
+        suffix = raw_code[4:].strip()
+        if suffix.isdigit():
+            return (2, int(suffix), suffix, name_key, row_id)
+        return (2, 10**9, suffix, name_key, row_id)
+
+    return (3, 0, raw_code, name_key, row_id)
+
+
 class AudioRepository:
     """Pengelolaan pustaka file audio bel dengan dukungan Kode Lagu unik."""
 
@@ -418,9 +440,11 @@ class AudioRepository:
     def get_all(self) -> List[AudioFile]:
         with self.db.session() as conn:
             cursor = conn.cursor()
-            cursor.execute("SELECT * FROM audio_files ORDER BY code ASC, name ASC")
+            cursor.execute("SELECT * FROM audio_files ORDER BY UPPER(code) ASC, name ASC, id ASC")
             rows = cursor.fetchall()
-            return [self._row_to_audio(row) for row in rows]
+            audios = [self._row_to_audio(row) for row in rows]
+            audios.sort(key=audio_code_sort_key)
+            return audios
 
     def get_by_id(self, audio_id: int) -> Optional[AudioFile]:
         with self.db.session() as conn:
